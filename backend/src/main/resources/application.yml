@@ -1,0 +1,22 @@
+server:
+  port: ${PORT:8080}
+spring:
+  datasource:
+    url: ${JDBC_DATABASE_URL:jdbc:h2:file:./data/infernos;MODE=PostgreSQL}
+    username: ${DB_USER:sa}
+    password: ${DB_PASSWORD:}
+    hikari:
+      maximum-pool-size: 4
+      minimum-idle: 0
+  sql:
+    init:
+      mode: always
+  servlet:
+    multipart:
+      max-file-size: 2MB
+      max-request-size: 3MB
+app:
+  admin-user: ${ADMIN_USER:admin}
+  admin-password: ${ADMIN_PASSWORD}
+  jwt-secret: ${JWT_SECRET}
+  allowed-origin: ${ALLOWED_ORIGIN:http://localhost:3000}
