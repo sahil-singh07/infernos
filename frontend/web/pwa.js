@@ -1,10 +1,11 @@
 let installPrompt;
+let installedThisSession=false;
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e;});
-window.addEventListener('appinstalled',()=>{installPrompt=null;});
+window.addEventListener('appinstalled',()=>{installPrompt=null;installedThisSession=true;});
 const installed=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
 window.infernosInstall=async()=>{
- if(installed())return 'Infernos is already installed.';
- if(installPrompt){const p=installPrompt;installPrompt=null;await p.prompt();const result=await p.userChoice;return result.outcome==='accepted'?'Installation accepted.':'Installation cancelled.';}
+ if(installed()||installedThisSession)return 'Infernos is already installed.';
+ if(installPrompt){const p=installPrompt;installPrompt=null;await p.prompt();const result=await p.userChoice;if(result.outcome==='accepted')installedThisSession=true;return result.outcome==='accepted'?'Installation accepted.':'Installation cancelled.';}
  return /iPad|iPhone|iPod/.test(navigator.userAgent)||navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1?'In Safari, tap Share → Add to Home Screen → Add.':'Open in normal Chrome or Edge, then menu → Install app / Add to Home screen. If absent, check manifest and browser support.';
 };
 const registration='serviceWorker' in navigator?navigator.serviceWorker.register('/sw.js',{scope:'/'}).catch(e=>{console.warn('Infernos worker registration',e);return null;}):Promise.resolve(null);
@@ -25,4 +26,14 @@ window.infernosNotifications=async(base,enable)=>{
  if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:decodeKey(publicKey)});
  await request(base+'/api/push/subscribe',sub.toJSON());return 'Notifications enabled.';
  }catch(e){return 'Notifications: '+e.message;}
+};
+
+window.infernosStatus=async()=>{
+ const ios=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+ let alerts='unsupported';
+ if('Notification' in window && 'PushManager' in window && 'serviceWorker' in navigator){
+  alerts=Notification.permission==='denied'?'blocked':'off';
+  try{const reg=await navigator.serviceWorker.getRegistration('/');if(reg && await reg.pushManager.getSubscription())alerts=Notification.permission==='granted'?'on':alerts;}catch(e){console.warn(e);}
+ }
+ return JSON.stringify({installed:installed()||installedThisSession,canInstall:!!installPrompt,ios,alerts});
 };
