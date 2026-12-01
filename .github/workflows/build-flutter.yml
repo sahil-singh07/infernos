@@ -1,17 +1,24 @@
+
 name: Build Infernos Flutter Web
+
 on:
   workflow_dispatch:
+
 permissions:
   contents: read
+
 jobs:
   build-web:
     runs-on: ubuntu-latest
+
     steps:
       - uses: actions/checkout@v4
+
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.32.8'
           channel: stable
+
       - name: Build web
         working-directory: frontend
         env:
@@ -21,21 +28,66 @@ jobs:
           flutter pub get
           flutter analyze --no-fatal-infos --no-fatal-warnings
           flutter build web --release --pwa-strategy=none --no-web-resources-cdn --dart-define=API_BASE="$API_BASE"
+
       - name: Prepare offline shell
         run: |
           python3 - <<'PY'
           from pathlib import Path
-          import json, hashlib
-          root=Path('frontend/build/web')
-          files=sorted(p for p in root.rglob('*') if p.is_file() and p.name not in {'sw.js','flutter_service_worker.js','_headers','_redirects','.last_build_id'} and not p.name.endswith('.map'))
-          digest=hashlib.sha256()
+          import json, hashlib, re
+
+          root = Path('frontend/build/web')
+
+          excluded = {
+              'sw.js',
+              'flutter_service_worker.js',
+              '_headers',
+              '_redirects',
+              '.last_build_id'
+          }
+
+          files = sorted(
+              p for p in root.rglob('*')
+              if p.is_file()
+              and p.name not in excluded
+              and not p.name.endswith('.map')
+          )
+
+          digest = hashlib.sha256()
+
           for p in files:
-              digest.update(str(p.relative_to(root)).encode());digest.update(p.read_bytes())
-          paths=['/'+p.relative_to(root).as_posix() for p in files]
-          sw=root/'sw.js'
-          sw.write_text(sw.read_text().replace('__BUILD_ID__',digest.hexdigest()[:16]).replace("/*__ASSET_LIST__*/ ['/','/index.html','/manifest.json','/pwa.js']",json.dumps(paths)))
-          assert '__ASSET_LIST__' not in sw.read_text()
+              digest.update(str(p.relative_to(root)).encode())
+              digest.update(p.read_bytes())
+
+          paths = [
+              '/' + p.relative_to(root).as_posix()
+              for p in files
+          ]
+
+          sw = root / 'sw.js'
+          source = sw.read_text()
+
+          if '__BUILD_ID__' not in source:
+              raise SystemExit('Missing build ID placeholder')
+
+          source = source.replace(
+              '__BUILD_ID__',
+              digest.hexdigest()[:16]
+          )
+
+          source, count = re.subn(
+              r'/\*__ASSET_LIST__\*/\s*\[[^\]]*\]',
+              lambda _: json.dumps(paths),
+              source
+          )
+
+          if count != 1 or '__ASSET_LIST__' in source:
+              raise SystemExit('Invalid asset list placeholder')
+
+          sw.write_text(source)
+
+          print(f'Offline shell prepared: {len(paths)} assets')
           PY
+
       - uses: actions/upload-artifact@v4
         with:
           name: infernos-web
