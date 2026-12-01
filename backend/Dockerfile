@@ -5,7 +5,7 @@ COPY src src
 RUN mvn -B -DskipTests package
 FROM eclipse-temurin:21-jre
 WORKDIR /app
-COPY --from=build /app/target/mvp-1.0.0.jar app.jar
+COPY --from=build /app/target/mvp-2.0.0.jar app.jar
 USER 10001
 EXPOSE 8080
 ENTRYPOINT ["java","-XX:MaxRAMPercentage=55","-jar","app.jar"]

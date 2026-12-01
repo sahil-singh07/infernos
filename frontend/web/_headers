@@ -1,7 +1,6 @@
 /*
   X-Content-Type-Options: nosniff
   Referrer-Policy: no-referrer
+  Cache-Control: no-cache
 /sw.js
-  Cache-Control: no-cache
-/index.html
-  Cache-Control: no-cache
+  Cache-Control: no-store
