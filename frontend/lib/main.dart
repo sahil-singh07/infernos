@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:async';
+import 'dart:ui' show FontFeature;
 import 'leader_photos.dart';
 import 'startup.dart';
 import 'splash_bridge_stub.dart' if (dart.library.js_interop) 'splash_bridge_web.dart';
@@ -80,7 +81,6 @@ Future<void> main() async {
     builder:(context,mode,_)=>MaterialApp(debugShowCheckedModeBanner:false,
       title:'Infernos MVP Arena',themeMode:mode,theme:arenaTheme(Brightness.light),
       darkTheme:arenaTheme(Brightness.dark),home:const Arena())));
-  WidgetsBinding.instance.addPostFrameCallback((_)=>notifyFlutterReady());
 }
 class Arena extends StatefulWidget { const Arena({super.key}); @override State<Arena> createState()=>_ArenaState(); }
 class _ArenaState extends State<Arena>{
@@ -129,7 +129,13 @@ class _ArenaState extends State<Arena>{
  }
  void finishStartup(){
    startupLimit?.cancel();
-   if(mounted&&showStartup)setState(()=>showStartup=false);
+   if(!mounted||!showStartup)return;
+   setState(()=>showStartup=false);
+   // Web uses only the inline HTML fire screen: release it after the first
+   // cached/live data frame, or the existing 1.8s startup safety timer.
+   if(kIsWeb){
+     WidgetsBinding.instance.addPostFrameCallback((_)=>notifyFlutterReady());
+   }
  }
  Future<void> start() async {
    try {
@@ -238,55 +244,113 @@ class _ArenaState extends State<Arena>{
    foregroundColor:Theme.of(context).colorScheme.onPrimaryContainer,
    child:Text(name.trim().isEmpty?'?':name.trim().split(RegExp(r'\s+')).take(2).map((x)=>x.substring(0,1).toUpperCase()).join(),
      style:const TextStyle(fontWeight:FontWeight.w800)));
+ // Layered typography gives the titles and scores depth without a remote font.
+ TextStyle awardPointsStyle(Color accent,{required bool featured})=>TextStyle(
+   color:accent,fontSize:featured?33:25,fontWeight:FontWeight.w900,
+   height:1.02,letterSpacing:-.9,fontFeatures:const [FontFeature.tabularFigures()],
+   shadows:[
+     const Shadow(color:Color(0xff080707),offset:Offset(0,3),blurRadius:1),
+     Shadow(color:Color.lerp(accent,Colors.black,.63)!,offset:const Offset(0,1.5),blurRadius:0),
+     Shadow(color:accent.withValues(alpha:.26),blurRadius:12),
+   ],
+ );
+ TextStyle awardNameStyle({required bool featured})=>TextStyle(
+   color:const Color(0xfff8f5f0),fontSize:featured?19:16,
+   fontWeight:FontWeight.w900,height:1.12,letterSpacing:-.35,
+   shadows:const [Shadow(color:Color(0xaa000000),offset:Offset(0,2),blurRadius:3)],
+ );
+ Widget awardCard({
+   required String category,required String title,required String names,
+   required dynamic points,required Color shade,required Color accent,
+   bool featured=false,VoidCallback? onTap,
+ }){
+   final scale=math.max(1.0,MediaQuery.textScalerOf(context).scale(16)/16);
+   final height=(featured?132.0:112.0)*scale;
+   final radius=BorderRadius.circular(featured?20:16);
+   return SizedBox(height:height,child:DecoratedBox(
+     decoration:BoxDecoration(color:shade,borderRadius:radius,boxShadow:[
+       const BoxShadow(color:Color(0x52000000),blurRadius:10,offset:Offset(0,5)),
+       BoxShadow(color:accent.withValues(alpha:featured ? .20 : .11),blurRadius:16,offset:const Offset(0,3)),
+     ]),
+     child:ClipRRect(borderRadius:radius,child:LayoutBuilder(builder:(context,limits){
+       final pictureWidth=math.min(limits.maxWidth*.63,featured?245.0:215.0);
+       return Stack(fit:StackFit.expand,children:[
+         Positioned.fill(child:DecoratedBox(decoration:BoxDecoration(
+           gradient:LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,
+             colors:[Color.lerp(shade,accent,.10)!,shade,Color.lerp(shade,Colors.black,.25)!]),
+         ))),
+         Positioned(right:0,top:0,bottom:0,width:pictureWidth,child:Stack(fit:StackFit.expand,children:[
+           Image.memory(leaderPhoto(category),fit:BoxFit.cover,
+             alignment:Alignment(0,featured ? -.15 : 0),excludeFromSemantics:true,
+             errorBuilder:(_,__,___)=>const SizedBox.shrink()),
+           DecoratedBox(decoration:BoxDecoration(gradient:LinearGradient(
+             begin:Alignment.centerLeft,end:Alignment.centerRight,
+             colors:[shade,shade.withValues(alpha:.90),shade.withValues(alpha:.43),shade.withValues(alpha:.10)],
+             stops:const [0,.24,.62,1],
+           ))),
+         ])),
+         DecoratedBox(decoration:BoxDecoration(
+           borderRadius:radius,border:Border.all(color:accent.withValues(alpha:featured ? .52 : .35)),
+           gradient:LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,
+             colors:[Colors.white.withValues(alpha:.05),Colors.transparent,Colors.black.withValues(alpha:.23)],
+             stops:const [0,.33,1]),
+         )),
+         Positioned(left:0,top:16,bottom:16,width:3,child:DecoratedBox(
+           decoration:BoxDecoration(color:accent.withValues(alpha:.88),borderRadius:BorderRadius.circular(4),
+             boxShadow:[BoxShadow(color:accent.withValues(alpha:.5),blurRadius:7)]),
+         )),
+         Padding(padding:EdgeInsets.fromLTRB(featured?16:13,8,10,8),
+           child:Align(alignment:Alignment.centerLeft,child:FractionallySizedBox(
+             widthFactor:.76,child:Column(mainAxisSize:MainAxisSize.min,
+               crossAxisAlignment:CrossAxisAlignment.start,children:[
+               Row(children:[
+                 Icon(metricIcon(category),color:accent,size:featured?17:14,
+                   shadows:const [Shadow(color:Colors.black,offset:Offset(0,1),blurRadius:2)]),
+                 const SizedBox(width:5),
+                 Flexible(child:FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.centerLeft,
+                   child:Text(title,style:TextStyle(color:accent,fontSize:featured?11:10,
+                     letterSpacing:featured?1.4:1.05,fontWeight:FontWeight.w900,
+                     shadows:const [Shadow(color:Colors.black,offset:Offset(0,1),blurRadius:2)])))),
+               ]),
+               SizedBox(height:featured?6:4),
+               Tooltip(message:names,child:Text(names,maxLines:2,overflow:TextOverflow.ellipsis,
+                 style:awardNameStyle(featured:featured))),
+               const SizedBox(height:3),
+               FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.centerLeft,
+                 child:Row(crossAxisAlignment:CrossAxisAlignment.baseline,textBaseline:TextBaseline.alphabetic,children:[
+                   Text(fmt(points),style:awardPointsStyle(accent,featured:featured)),
+                   const SizedBox(width:5),
+                   Text(featured?'MVP PTS':'PTS',style:TextStyle(color:accent.withValues(alpha:.9),
+                     fontSize:featured?10:9,fontWeight:FontWeight.w800,letterSpacing:.6)),
+                 ])),
+             ]),
+           )),
+         ),
+         // The featured card keeps the existing tap-to-open player profile action.
+         if(onTap!=null)Positioned.fill(child:Material(color:Colors.transparent,
+           child:InkWell(borderRadius:radius,onTap:onTap))),
+       ]);
+     })),
+   ));
+ }
+ Widget currentMvpCard(Map top){
+   final names=ranks.where((p)=>p['rank']==1).map((p)=>p['name']).join(', ');
+   return awardCard(category:'mvp',title:'CURRENT MVP',names:names,
+     points:top['mvp'],shade:const Color(0xff332019),accent:gold,featured:true,
+     onTap:()=>player(top));
+ }
  Widget leaderCards()=>LayoutBuilder(builder:(context,limits){
-   final width=limits.maxWidth>=690?(limits.maxWidth-20)/3:limits.maxWidth;
-   return Wrap(spacing:10,runSpacing:8,children:[
+   final width=limits.maxWidth>=690?(limits.maxWidth-16)/3:limits.maxWidth;
+   return Wrap(spacing:8,runSpacing:9,children:[
      for(final k in ['batting','bowling','fielding']) if(ranks.isNotEmpty)
        Builder(builder:(context){
          final ordered=orderByCategory(ranks,k);
          final top=ordered.first[k];
-         final leaders=ordered.where((p)=>scoreUnits(p,k)==scoreUnits(ordered.first,k)).map((p)=>p['name']).join(', ');
-         final accent=metricColor(k);
+         final names=ordered.where((p)=>scoreUnits(p,k)==scoreUnits(ordered.first,k)).map((p)=>p['name']).join(', ');
          final shade=switch(k){'batting'=>const Color(0xff301b16),'bowling'=>const Color(0xff211a30),_=>const Color(0xff102b24)};
-         return SizedBox(width:width,height:144,child:ClipRRect(
-           borderRadius:BorderRadius.circular(19),
-           child:DecoratedBox(
-             decoration:BoxDecoration(color:shade,borderRadius:BorderRadius.circular(19)),
-             child:Stack(fit:StackFit.expand,children:[
-               Align(alignment:Alignment.centerRight,child:FractionallySizedBox(
-                 widthFactor:.65,heightFactor:1,
-                 child:Image.memory(leaderPhoto(k),fit:BoxFit.cover,
-                   alignment:Alignment.center,excludeFromSemantics:true,
-                   errorBuilder:(_,__,___)=>const SizedBox.shrink()),
-               )),
-               DecoratedBox(decoration:BoxDecoration(
-                 gradient:LinearGradient(begin:Alignment.centerLeft,end:Alignment.centerRight,
-                   colors:[shade,shade.withValues(alpha:.98),shade.withValues(alpha:.67),shade.withValues(alpha:.12)],
-                   stops:const [0,.37,.65,1]),
-                 border:Border.all(color:accent.withValues(alpha:.42)),
-                 borderRadius:BorderRadius.circular(19),
-               )),
-               Padding(padding:const EdgeInsets.fromLTRB(15,12,12,12),
-                 child:Align(alignment:Alignment.centerLeft,child:FractionallySizedBox(
-                   widthFactor:.72,child:Column(mainAxisSize:MainAxisSize.min,
-                     crossAxisAlignment:CrossAxisAlignment.start,children:[
-                     Row(children:[Icon(metricIcon(k),color:accent,size:15),const SizedBox(width:5),
-                       Flexible(child:Text('${metricLabel(k).toUpperCase()} LEADER',
-                         maxLines:1,overflow:TextOverflow.ellipsis,
-                         style:TextStyle(color:accent,fontSize:10,letterSpacing:.8,fontWeight:FontWeight.w800))),
-                     ]),
-                     const SizedBox(height:8),
-                     Tooltip(message:leaders,child:Text(leaders,maxLines:2,overflow:TextOverflow.ellipsis,
-                       style:const TextStyle(color:Colors.white,fontSize:17,fontWeight:FontWeight.w800,height:1.15))),
-                     const SizedBox(height:4),
-                     FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.centerLeft,child:Text('${fmt(top)} pts',
-                       style:TextStyle(color:accent,fontSize:27,fontWeight:FontWeight.w900,height:1.1))),
-                   ]),
-                 )),
-               ),
-             ]),
-           ),
-         ));
+         return SizedBox(width:width,child:awardCard(category:k,
+           title:'${metricLabel(k).toUpperCase()} LEADER',names:names,points:top,
+           shade:shade,accent:metricColor(k)));
        }),
    ]);
  });
@@ -618,17 +682,15 @@ class _ArenaState extends State<Arena>{
        child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
          Row(children:[logo(size:60),const SizedBox(width:13),const Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
            Text('SEASON 2027',style:TextStyle(color:gold,fontSize:11,letterSpacing:2,fontWeight:FontWeight.bold)),
-           Text('Play with fire.',style:TextStyle(color:Colors.white,fontSize:25,fontWeight:FontWeight.w900)),
+           Text('Play with fire.',style:TextStyle(color:Colors.white,fontSize:25,fontWeight:FontWeight.w900,letterSpacing:-.65,shadows:[Shadow(color:Color(0xff482114),offset:Offset(0,2),blurRadius:1),Shadow(color:Color(0x66ff7934),blurRadius:12)])),
            Text('INFERNOS MVP ARENA',style:TextStyle(color:Colors.white70,fontSize:10,letterSpacing:1.2)),
          ]))]),const SizedBox(height:18),
          Row(children:[const Icon(Icons.calendar_today,size:16,color:Colors.white70),const SizedBox(width:5),Text('${matches.length} matches',style:const TextStyle(color:Colors.white)),
            const SizedBox(width:18),const Icon(Icons.groups,size:18,color:Colors.white70),const SizedBox(width:5),Text('${ranks.length} players',style:const TextStyle(color:Colors.white))]),
-         if(top!=null)...[const Divider(color:Colors.white24,height:26),InkWell(onTap:()=>player(top),child:Row(children:[
-           const Icon(Icons.emoji_events,color:gold,size:42),const SizedBox(width:12),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-             const Text('CURRENT MVP',style:TextStyle(color:Colors.white70,fontSize:11,letterSpacing:1)),
-             Text(ranks.where((p)=>p['rank']==1).map((p)=>p['name']).join(', '),style:const TextStyle(color:Colors.white,fontSize:20,fontWeight:FontWeight.w800)),
-           ])),Column(crossAxisAlignment:CrossAxisAlignment.end,children:[Text(fmt(top['mvp']),style:const TextStyle(color:gold,fontSize:32,fontWeight:FontWeight.w900)),const Text('MVP POINTS',style:TextStyle(color:Colors.white70,fontSize:10))]),
-         ]))],
+         if(top!=null)...[
+           const SizedBox(height:15),
+           currentMvpCard(top),
+         ],
        ])),
      section('Category leaders','Season performance by discipline.'),leaderCards(),
      section('Leaderboard','Tap a player for their performance profile.',icon:Icons.leaderboard),
@@ -824,7 +886,7 @@ class _ArenaState extends State<Arena>{
      NavigationDestination(icon:Icon(Icons.leaderboard),label:'Rankings'),NavigationDestination(icon:Icon(Icons.sports_cricket),label:'Matches'),
      NavigationDestination(icon:Icon(Icons.compare_arrows),label:'Compare'),NavigationDestination(icon:Icon(Icons.admin_panel_settings),label:'Admin'),
    ]),
- ),Positioned.fill(child:IgnorePointer(ignoring:!showStartup,
+ ),if(!kIsWeb)Positioned.fill(child:IgnorePointer(ignoring:!showStartup,
    child:AnimatedSwitcher(duration:MediaQuery.disableAnimationsOf(context)?Duration.zero:const Duration(milliseconds:220),
      child:showStartup?const FlameStartup(key:ValueKey('startup')):const SizedBox.shrink(key:ValueKey('ready')),
    ),
