@@ -39,19 +39,20 @@ class _FlameStartupState extends State<FlameStartup>
       SafeArea(child: Center(child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(22),
-            child: Image.asset('assets/team_logo.png',
-              width: 88, height: 88, fit: BoxFit.cover,
-              errorBuilder: (_, __, ___) => const Icon(
-                Icons.local_fire_department, color: Color(0xffff7a27), size: 88,
-              ),
-            ),
-          ),
+          // Native Flutter starts with fire too; no separate logo-only frame.
+          AnimatedBuilder(animation:_motion,builder:(context,child){
+            final pulse=1+.07*math.sin(_motion.value*2*math.pi);
+            return Transform.scale(scale:pulse,child:child);
+          },child:const Icon(Icons.local_fire_department,
+            size:88,color:Color(0xffff8b34),shadows:[
+              Shadow(color:Color(0xff5b1b08),offset:Offset(0,3),blurRadius:2),
+              Shadow(color:Color(0x88ff6c25),blurRadius:24),
+            ],
+          )),
           const SizedBox(height: 16),
           const Text('INFERNOS', style: TextStyle(
             color: Colors.white, fontSize: 32, fontWeight: FontWeight.w900,
-            letterSpacing: 5,
+            letterSpacing: 5, shadows: [Shadow(color: Color(0xff65524a), offset: Offset(0,2)), Shadow(color: Color(0x99ff6b20), blurRadius: 18)],
           )),
           const SizedBox(height: 7),
           const Text('PLAY WITH FIRE', style: TextStyle(
