@@ -10,6 +10,7 @@ import 'dart:math' as math;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'platform.dart';
 const base = String.fromEnvironment('API_BASE', defaultValue: 'http://localhost:8080');
+const snapshotBase = String.fromEnvironment('SNAPSHOT_BASE', defaultValue: '');
 const orange = Color(0xfff46b32);
 const gold = Color(0xffffc35a);
 const violet = Color(0xffad91ff);
@@ -74,7 +75,42 @@ class _ArenaState extends State<Arena>{
  Future<dynamic> get(String path) async=>read(await http.get(Uri.parse('$base/api/$path'),headers:path.startsWith('admin/')&&token!=null?{'Authorization':'Bearer $token'}:null).timeout(const Duration(seconds:120)));
  Future<dynamic> send(String method,String path,[Object? body]) async {final req=http.Request(method,Uri.parse('$base/api/$path'))..headers.addAll(headers);if(body!=null)req.body=jsonEncode(body);return read(await http.Response.fromStream(await req.send().timeout(const Duration(seconds:90))));}
  Future<void> run(Future<void> Function() f) async {if(busy)return;setState((){busy=true;error=null;});try{await f();}catch(e){if(mounted){setState(()=>error=e.toString());toast(e.toString());}}finally{if(mounted)setState(()=>busy=false);}}
- Future<void> refresh() async {try{final result=await get('snapshot');final a=result['ranks'] as List,b=result['matches'] as List;final now=DateTime.now().toIso8601String();if(mounted)setState((){ranks=a;matches=b;stale=false;lastSync=now;});try{final prefs=await SharedPreferences.getInstance();await prefs.setString('public_snapshot_v2',jsonEncode({'ranks':a,'matches':b,'at':now}));}catch(_){} }catch(e){if(mounted)setState(()=>stale=true);rethrow;}}
+ // Visitors read the edge snapshot first. JWTs and admin reads never go to the Worker.
+ Future<dynamic> publicSnapshot() async {
+   if(token==null && snapshotBase.isNotEmpty) {
+     try {
+       final url=snapshotBase.replaceAll(RegExp(r'/+$'),'');
+       final response=await http.get(Uri.parse('$url/api/snapshot'))
+         .timeout(const Duration(seconds:5));
+       if(response.statusCode==200) {
+         final result=jsonDecode(utf8.decode(response.bodyBytes));
+         if(result is Map && result['ranks'] is List && result['matches'] is List &&
+             result['publishedAt'] is String && DateTime.tryParse(result['publishedAt'] as String)!=null) {
+           return result;
+         }
+       }
+     } catch(_) {
+       // A missing or unreachable edge cache must not break the existing app.
+     }
+   }
+   return get('snapshot');
+ }
+ Future<void> refresh() async {
+   try {
+     final result=await publicSnapshot();
+     final a=result['ranks'] as List,b=result['matches'] as List;
+     final fromEdge=result['publishedAt'] is String;
+     final now=fromEdge ? result['publishedAt'] as String : DateTime.now().toIso8601String();
+     if(mounted)setState((){ranks=a;matches=b;stale=false;lastSync=now;});
+     try {
+       final prefs=await SharedPreferences.getInstance();
+       await prefs.setString('public_snapshot_v2',jsonEncode({'ranks':a,'matches':b,'at':now}));
+     } catch(_) {}
+   } catch(e) {
+     if(mounted)setState(()=>stale=true);
+     rethrow;
+   }
+ }
  Future<void> start() async {try{final p=await SharedPreferences.getInstance();final raw=p.getString('public_snapshot_v2');if(raw!=null&&mounted){final x=jsonDecode(raw);setState((){ranks=x['ranks'];matches=x['matches'];lastSync=x['at'];stale=true;});}}catch(_){}if(mounted)await run(refresh);}
  Future<void> loadAdmin() async {final result=await Future.wait([get('admin/deleted'),get('admin/activity')]);if(mounted)setState((){deleted=result[0];activity=result[1];});}
  List<Map> history(String name){final out=<Map>[];for(final g in matches){for(final p in g['scores']){if(norm(p['name'])==norm(name))out.add({...Map.from(p),'date':g['date'],'id':g['id'],'opponent':g['opponent']});}}out.sort((a,b)=>('${a['date']} ${a['id']}').compareTo('${b['date']} ${b['id']}'));return out;}
@@ -345,7 +381,7 @@ class _ArenaState extends State<Arena>{
  String fmt(dynamic x)=>x is num?x.toStringAsFixed(x%1==0?0:2):'$x';
  void toast(String s){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(s)));}
  Future<bool> confirm(String text) async=>await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:const Text('Confirm'),content:Text(text),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Confirm'))]))??false;
- Future<void> login() async {final u=TextEditingController(text:'admin'),p=TextEditingController();final ok=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:const Text('Admin sign in'),content:Column(mainAxisSize:MainAxisSize.min,children:[TextField(controller:u,decoration:const InputDecoration(labelText:'Username')),TextField(controller:p,obscureText:true,decoration:const InputDecoration(labelText:'Password'))]),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Sign in'))]));final user=u.text,pass=p.text;u.dispose();p.dispose();if(ok==true)await run(()async{final result=await send('POST','auth/login',{'username':user,'password':pass});if(mounted)setState(()=>token=result['token']);toast('Signed in');await loadAdmin();});}
+ Future<void> login() async {final u=TextEditingController(text:'admin'),p=TextEditingController();final ok=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:const Text('Admin sign in'),content:Column(mainAxisSize:MainAxisSize.min,children:[TextField(controller:u,decoration:const InputDecoration(labelText:'Username')),TextField(controller:p,obscureText:true,decoration:const InputDecoration(labelText:'Password'))]),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Sign in'))]));final user=u.text,pass=p.text;u.dispose();p.dispose();if(ok==true)await run(()async{final result=await send('POST','auth/login',{'username':user,'password':pass});if(mounted)setState(()=>token=result['token']);toast('Signed in');await refresh();await loadAdmin();});}
 
  String newMatchId(){
    // Random 128-bit value; no shared counter, so simultaneous devices cannot reuse a sequence.
@@ -515,6 +551,9 @@ class _ArenaState extends State<Arena>{
      section('Match operations','Add or correct results without editing the database.'),
      panel(Column(children:[
        adminAction('Match history','Review, replace or delete existing matches',Icons.sports_cricket,()=>setState(()=>tab=1)),
+       const Divider(height:1),adminAction('Publish public rankings','Sync the Cloudflare cache now; use once after setup or to retry',Icons.cloud_upload,busy?null:()=>run(()async{
+         await send('POST','admin/cache/publish');await refresh();toast('Public rankings published. Allow time for regional caches to update.');
+       })),
        const Divider(height:1),adminAction('Download Excel template','Fixed five-column format',Icons.description,busy?null:()=>file('template','Match_MVP_Template.xlsx')),
      ]),padding:const EdgeInsets.symmetric(vertical:4)),
      section('Data protection','Keep a safe copy of active match data.'),
@@ -588,6 +627,7 @@ class _ArenaState extends State<Arena>{
      onRefresh:()=>run(refresh),child:ListView(physics:const AlwaysScrollableScrollPhysics(),padding:const EdgeInsets.fromLTRB(14,10,14,20),children:[
        if(busy)const LinearProgressIndicator(),
        if(stale)panel(Row(children:[const Icon(Icons.cloud_off),const SizedBox(width:10),Expanded(child:Text(lastSync==null?'Connecting to server…':'Showing saved data • Last sync $lastSync'))])),
+       if(!stale && lastSync!=null)Text('Data as of ${(DateTime.tryParse(lastSync!)?.toLocal().toString()??lastSync!).split('.').first}',style:Theme.of(context).textTheme.bodySmall),
        if(error!=null)panel(Row(children:[const Icon(Icons.error_outline),const SizedBox(width:10),Expanded(child:Text(error!)),IconButton(tooltip:'Dismiss',onPressed:()=>setState(()=>error=null),icon:const Icon(Icons.close))])),
        const SizedBox(height:6),[leaderboard,games,comparison,admin][tab](),
      ]),
