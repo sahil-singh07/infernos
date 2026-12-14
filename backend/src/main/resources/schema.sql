@@ -1,4 +1,6 @@
 CREATE TABLE IF NOT EXISTS matches (id VARCHAR(100) PRIMARY KEY, match_date DATE NOT NULL, opponent VARCHAR(150) NOT NULL);
+-- Existing databases gain a nullable upload timestamp without changing stored match dates.
+ALTER TABLE matches ADD COLUMN IF NOT EXISTS uploaded_at TIMESTAMP WITH TIME ZONE;
 CREATE TABLE IF NOT EXISTS performances (match_id VARCHAR(100) NOT NULL REFERENCES matches(id) ON DELETE CASCADE, player_key VARCHAR(150) NOT NULL, player_name VARCHAR(150) NOT NULL, mvp DECIMAL(15,4) NOT NULL, batting DECIMAL(15,4) NOT NULL, bowling DECIMAL(15,4) NOT NULL, fielding DECIMAL(15,4) NOT NULL, PRIMARY KEY(match_id,player_key));
 -- Additive, repeatable. Existing matches and performances remain unchanged.
 CREATE TABLE IF NOT EXISTS deleted_matches (id VARCHAR(100) PRIMARY KEY, snapshot TEXT NOT NULL, deleted_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP);
