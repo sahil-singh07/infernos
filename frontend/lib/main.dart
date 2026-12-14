@@ -1,4 +1,8 @@
 import 'dart:convert';
+import 'dart:async';
+import 'leader_photos.dart';
+import 'startup.dart';
+import 'splash_bridge_stub.dart' if (dart.library.js_interop) 'splash_bridge_web.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:file_picker/file_picker.dart';
@@ -66,10 +70,22 @@ ThemeData analyticsTheme(Brightness brightness) {
 }
 
 final themeMode = ValueNotifier<ThemeMode>(ThemeMode.dark);
-Future<void> main() async {WidgetsFlutterBinding.ensureInitialized();final prefs=await SharedPreferences.getInstance();themeMode.value=prefs.getBool('light')==true?ThemeMode.light:ThemeMode.dark;runApp(ValueListenableBuilder<ThemeMode>(valueListenable:themeMode,builder:(context,mode,_)=>MaterialApp(debugShowCheckedModeBanner:false,title:'Infernos MVP Arena',themeMode:mode,theme:arenaTheme(Brightness.light),darkTheme:arenaTheme(Brightness.dark),home:const Arena())));}
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  try {
+    final prefs=await SharedPreferences.getInstance();
+    themeMode.value=prefs.getBool('light')==true?ThemeMode.light:ThemeMode.dark;
+  } catch(_) {} // Storage failure must not prevent first paint.
+  runApp(ValueListenableBuilder<ThemeMode>(valueListenable:themeMode,
+    builder:(context,mode,_)=>MaterialApp(debugShowCheckedModeBanner:false,
+      title:'Infernos MVP Arena',themeMode:mode,theme:arenaTheme(Brightness.light),
+      darkTheme:arenaTheme(Brightness.dark),home:const Arena())));
+  WidgetsBinding.instance.addPostFrameCallback((_)=>notifyFlutterReady());
+}
 class Arena extends StatefulWidget { const Arena({super.key}); @override State<Arena> createState()=>_ArenaState(); }
 class _ArenaState extends State<Arena>{
  String? token; int tab=0; bool busy=false; String? error; List<dynamic> ranks=[],matches=[]; String sort='mvp'; bool stale=false; String? lastSync; List<dynamic> deleted=[],activity=[]; String? compareA,compareB; String search=''; bool? compactCards; final searchController=TextEditingController();
+ bool showStartup=true; Timer? startupLimit;
  Map<String,String> get headers=>{'Content-Type':'application/json',if(token!=null)'Authorization':'Bearer $token'};
  Future<dynamic> read(http.Response r) async {if(r.statusCode>=400){if(r.statusCode==401&&token!=null&&mounted)setState(()=>token=null);String msg='HTTP ${r.statusCode}';try{msg=jsonDecode(r.body)['message']??msg;}catch(_){}throw Exception(msg);}return r.body.isEmpty?null:jsonDecode(utf8.decode(r.bodyBytes));}
  Future<dynamic> get(String path) async=>read(await http.get(Uri.parse('$base/api/$path'),headers:path.startsWith('admin/')&&token!=null?{'Authorization':'Bearer $token'}:null).timeout(const Duration(seconds:120)));
@@ -111,13 +127,86 @@ class _ArenaState extends State<Arena>{
      rethrow;
    }
  }
- Future<void> start() async {try{final p=await SharedPreferences.getInstance();final raw=p.getString('public_snapshot_v2');if(raw!=null&&mounted){final x=jsonDecode(raw);setState((){ranks=x['ranks'];matches=x['matches'];lastSync=x['at'];stale=true;});}}catch(_){}if(mounted)await run(refresh);}
+ void finishStartup(){
+   startupLimit?.cancel();
+   if(mounted&&showStartup)setState(()=>showStartup=false);
+ }
+ Future<void> start() async {
+   try {
+     final p=await SharedPreferences.getInstance();
+     final raw=p.getString('public_snapshot_v2');
+     if(raw!=null&&mounted){
+       final x=jsonDecode(raw);
+       setState((){ranks=x['ranks'];matches=x['matches'];lastSync=x['at'];stale=true;});
+       finishStartup(); // Render the offline snapshot immediately.
+     }
+   } catch(_) {}
+   try {
+     if(mounted)await run(refresh);
+   } finally {
+     finishStartup(); // Don't keep users trapped behind a failed request.
+   }
+ }
  Future<void> loadAdmin() async {final result=await Future.wait([get('admin/deleted'),get('admin/activity')]);if(mounted)setState((){deleted=result[0];activity=result[1];});}
  List<Map> history(String name){final out=<Map>[];for(final g in matches){for(final p in g['scores']){if(norm(p['name'])==norm(name))out.add({...Map.from(p),'date':g['date'],'id':g['id'],'opponent':g['opponent']});}}out.sort((a,b)=>('${a['date']} ${a['id']}').compareTo('${b['date']} ${b['id']}'));return out;}
  String norm(String s)=>s.trim().replaceAll(RegExp(r'\s+'),' ').toLowerCase();
  double mean(List<Map> h)=>h.isEmpty?0:h.fold<double>(0,(a,p)=>a+(p['mvp'] as num).toDouble())/h.length;
  double? consistency(List<Map> h){if(h.length<3)return null;final avg=mean(h);final sd=math.sqrt(h.fold<double>(0,(a,p)=>a+math.pow((p['mvp'] as num)-avg,2).toDouble())/h.length);if(avg<=0)return null;return 100/(1+sd/avg);}
- String movement(Map p){if(matches.length<2)return '—';final ordered=[...matches]..sort((a,b)=>('${a['date']} ${a['id']}').compareTo('${b['date']} ${b['id']}'));final totals=<String,int>{};for(final g in ordered.take(ordered.length-1)){for(final s in g['scores']){final k=norm(s['name']);totals[k]=(totals[k]??0)+((s['mvp'] as num)*10000).round();}}final prev=totals[norm(p['name'])];if(prev==null)return 'NEW';final oldRank=1+totals.values.where((v)=>v>prev).length;final diff=oldRank-(p['rank'] as num).toInt();return diff>0?'↑$diff':diff<0?'↓${-diff}':'—';}
+ // Use fixed precision (the database stores four decimal places).
+ int scoreUnits(Map p,String category)=>((p[category] as num)*10000).round();
+ List<Map> orderByCategory(Iterable<dynamic> rows,String category){
+   final ordered=rows.cast<Map>().toList();
+   ordered.sort((a,b){
+     final c=scoreUnits(b,category).compareTo(scoreUnits(a,category));
+     return c!=0?c:norm(a['name']).compareTo(norm(b['name']));
+   });
+   return ordered;
+ }
+ Map<String,int> competitionRanks(List<Map> ordered,String category){
+   final result=<String,int>{};
+   int? previous; var rank=0;
+   for(var i=0;i<ordered.length;i++){
+     final value=scoreUnits(ordered[i],category);
+     if(previous==null||previous!=value)rank=i+1;
+     result[norm(ordered[i]['name'])]=rank;
+     previous=value;
+   }
+   return result;
+ }
+ Map<String,int> previousCategoryRanks(String category){
+   if(matches.length<2)return {};
+   final ordered=[...matches]..sort((a,b)=>('${a['date']} ${a['id']}').compareTo('${b['date']} ${b['id']}'));
+   final totals=<String,int>{};
+   for(final g in ordered.take(ordered.length-1)){
+     for(final p in g['scores']){
+       final k=norm(p['name']);
+       totals[k]=(totals[k]??0)+scoreUnits(p,category);
+     }
+   }
+   final values=totals.values.toList()..sort((a,b)=>b.compareTo(a));
+   final ranksByTotal=<int,int>{};
+   for(var i=0;i<values.length;i++){
+     ranksByTotal.putIfAbsent(values[i],()=>i+1);
+   }
+   return totals.map((name,points)=>MapEntry(name,ranksByTotal[points]!));
+ }
+ String movement(Map p,int rank,Map<String,int> previous){
+   if(matches.length<2)return '—';
+   final oldRank=previous[norm(p['name'])];
+   if(oldRank==null)return 'NEW';
+   final diff=oldRank-rank;
+   return diff>0?'↑$diff':diff<0?'↓${-diff}':'—';
+ }
+ String shortCategory(String category)=>category=='mvp'?'MVP':metricLabel(category);
+ DateTime? uploadedAt(Map game)=>DateTime.tryParse(game['uploadedAt']?.toString()??'');
+ String uploadLabel(Map game){
+   final stamp=uploadedAt(game);
+   if(stamp==null)return 'Upload date unavailable';
+   // One consistent calendar date for the Bangalore team, regardless of device timezone.
+   final india=stamp.toUtc().add(const Duration(hours:5,minutes:30));
+   const months=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+   return 'Uploaded on ${india.day} ${months[india.month-1]} ${india.year} (IST)';
+ }
 
  Widget logo({double size=48}) => ClipRRect(
    borderRadius: BorderRadius.circular(size*.2),
@@ -150,20 +239,54 @@ class _ArenaState extends State<Arena>{
    child:Text(name.trim().isEmpty?'?':name.trim().split(RegExp(r'\s+')).take(2).map((x)=>x.substring(0,1).toUpperCase()).join(),
      style:const TextStyle(fontWeight:FontWeight.w800)));
  Widget leaderCards()=>LayoutBuilder(builder:(context,limits){
-   final width=limits.maxWidth>=560?(limits.maxWidth-20)/3:limits.maxWidth;
-   return Wrap(spacing:10,runSpacing:2,children:[
+   final width=limits.maxWidth>=690?(limits.maxWidth-20)/3:limits.maxWidth;
+   return Wrap(spacing:10,runSpacing:8,children:[
      for(final k in ['batting','bowling','fielding']) if(ranks.isNotEmpty)
        Builder(builder:(context){
-         final ordered=[...ranks]..sort((a,b)=>(b[k] as num).compareTo(a[k] as num));
-         final top=ordered.first[k]; final leaders=ordered.where((p)=>p[k]==top).map((p)=>p['name']).join(', ');
-         return SizedBox(width:width,child:panel(Row(children:[
-           Container(width:46,height:46,decoration:BoxDecoration(color:metricColor(k).withValues(alpha:.16),borderRadius:BorderRadius.circular(14)),child:Icon(metricIcon(k),color:Theme.of(context).colorScheme.onSurface)),
-           const SizedBox(width:12),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-             Text('${metricLabel(k)} leader',style:Theme.of(context).textTheme.labelMedium),
-             Text(leaders,style:const TextStyle(fontWeight:FontWeight.w800),maxLines:2,overflow:TextOverflow.ellipsis),
-             Text('${fmt(top)} pts',style:Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight:FontWeight.w900)),
-           ])),
-         ])));
+         final ordered=orderByCategory(ranks,k);
+         final top=ordered.first[k];
+         final leaders=ordered.where((p)=>scoreUnits(p,k)==scoreUnits(ordered.first,k)).map((p)=>p['name']).join(', ');
+         final accent=metricColor(k);
+         final shade=switch(k){'batting'=>const Color(0xff301b16),'bowling'=>const Color(0xff211a30),_=>const Color(0xff102b24)};
+         return SizedBox(width:width,height:144,child:ClipRRect(
+           borderRadius:BorderRadius.circular(19),
+           child:DecoratedBox(
+             decoration:BoxDecoration(color:shade,borderRadius:BorderRadius.circular(19)),
+             child:Stack(fit:StackFit.expand,children:[
+               Align(alignment:Alignment.centerRight,child:FractionallySizedBox(
+                 widthFactor:.65,heightFactor:1,
+                 child:Image.memory(leaderPhoto(k),fit:BoxFit.cover,
+                   alignment:Alignment.center,excludeFromSemantics:true,
+                   errorBuilder:(_,__,___)=>const SizedBox.shrink()),
+               )),
+               DecoratedBox(decoration:BoxDecoration(
+                 gradient:LinearGradient(begin:Alignment.centerLeft,end:Alignment.centerRight,
+                   colors:[shade,shade.withValues(alpha:.98),shade.withValues(alpha:.67),shade.withValues(alpha:.12)],
+                   stops:const [0,.37,.65,1]),
+                 border:Border.all(color:accent.withValues(alpha:.42)),
+                 borderRadius:BorderRadius.circular(19),
+               )),
+               Padding(padding:const EdgeInsets.fromLTRB(15,12,12,12),
+                 child:Align(alignment:Alignment.centerLeft,child:FractionallySizedBox(
+                   widthFactor:.72,child:Column(mainAxisSize:MainAxisSize.min,
+                     crossAxisAlignment:CrossAxisAlignment.start,children:[
+                     Row(children:[Icon(metricIcon(k),color:accent,size:15),const SizedBox(width:5),
+                       Flexible(child:Text('${metricLabel(k).toUpperCase()} LEADER',
+                         maxLines:1,overflow:TextOverflow.ellipsis,
+                         style:TextStyle(color:accent,fontSize:10,letterSpacing:.8,fontWeight:FontWeight.w800))),
+                     ]),
+                     const SizedBox(height:8),
+                     Tooltip(message:leaders,child:Text(leaders,maxLines:2,overflow:TextOverflow.ellipsis,
+                       style:const TextStyle(color:Colors.white,fontSize:17,fontWeight:FontWeight.w800,height:1.15))),
+                     const SizedBox(height:4),
+                     FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.centerLeft,child:Text('${fmt(top)} pts',
+                       style:TextStyle(color:accent,fontSize:27,fontWeight:FontWeight.w900,height:1.1))),
+                   ]),
+                 )),
+               ),
+             ]),
+           ),
+         ));
        }),
    ]);
  });
@@ -376,8 +499,8 @@ class _ArenaState extends State<Arena>{
    ));
  }
 
- @override void initState(){super.initState();start();}
- @override void dispose(){searchController.dispose();super.dispose();}
+ @override void initState(){super.initState();startupLimit=Timer(const Duration(milliseconds:1800),finishStartup);start();}
+ @override void dispose(){startupLimit?.cancel();searchController.dispose();super.dispose();}
  String fmt(dynamic x)=>x is num?x.toStringAsFixed(x%1==0?0:2):'$x';
  void toast(String s){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(s)));}
  Future<bool> confirm(String text) async=>await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:const Text('Confirm'),content:Text(text),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Confirm'))]))??false;
@@ -400,8 +523,7 @@ class _ArenaState extends State<Arena>{
      title:Text(old==null?'New match':'Replace match'),
      content:SizedBox(width:480,child:SingleChildScrollView(child:Form(key:form,child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,mainAxisSize:MainAxisSize.min,children:[
        const Text('1 / 3  •  Match details',style:TextStyle(fontWeight:FontWeight.bold)),const SizedBox(height:12),
-       Text(old==null?'Match ID generated automatically.':'Existing match ID will be retained.'),
-       SelectableText(mid,style:Theme.of(c).textTheme.bodySmall),const SizedBox(height:12),
+       const Text('Match date (used for season history)'),const SizedBox(height:12),
        OutlinedButton.icon(onPressed:()async{final picked=await showDatePicker(context:c,initialDate:date,firstDate:DateTime(2027,1,1),lastDate:DateTime(2027,12,31));if(picked!=null&&c.mounted)update(()=>date=picked);},
          icon:const Icon(Icons.calendar_today),label:Text(date.toIso8601String().substring(0,10))),
        const SizedBox(height:12),TextFormField(controller:opp,maxLength:150,decoration:const InputDecoration(labelText:'Opponent',prefixIcon:Icon(Icons.groups)),validator:(v)=>v==null||v.trim().isEmpty?'Enter opponent name':null),
@@ -440,10 +562,23 @@ class _ArenaState extends State<Arena>{
    });
  }
 
- Widget scoreTable(List rows)=>SingleChildScrollView(scrollDirection:Axis.horizontal,child:DataTable(
-   columnSpacing:16,columns:[const DataColumn(label:Text('Name')),for(final k in ['mvp','batting','bowling','fielding'])DataColumn(numeric:true,label:Row(children:[Icon(metricIcon(k),size:16),const SizedBox(width:5),Text(metricLabel(k))]))],
-   rows:rows.map((p)=>DataRow(cells:['name','mvp','batting','bowling','fielding'].map((k)=>DataCell(Text(fmt(p[k])))).toList())).toList(),
- ));
+ Widget scoreTable(List rows){
+   final ordered=orderByCategory(rows,'mvp');
+   final positions=competitionRanks(ordered,'mvp');
+   return SingleChildScrollView(scrollDirection:Axis.horizontal,child:DataTable(
+     columnSpacing:16,sortColumnIndex:2,sortAscending:false,
+     columns:[const DataColumn(label:Text('Rank'),numeric:true),const DataColumn(label:Text('Name')),
+       for(final k in ['mvp','batting','bowling','fielding'])DataColumn(numeric:true,label:Row(children:[
+         Icon(metricIcon(k),size:16),const SizedBox(width:5),Text(metricLabel(k)),
+       ]))],
+     rows:ordered.map((p)=>DataRow(cells:[
+       DataCell(Text('${positions[norm(p['name'])]}')),
+       DataCell(Text('${p['name']}')),
+       for(final k in ['mvp','batting','bowling','fielding'])
+         DataCell(Text(fmt(p[k]),style:k=='mvp'?const TextStyle(fontWeight:FontWeight.w800):null)),
+     ])).toList(),
+   ));
+ }
  Future<void> file(String path,String name) async {await run(()async{final r=await http.get(Uri.parse('$base/api/$path'),headers:headers).timeout(const Duration(seconds:90));if(r.statusCode>=400){await read(r);return;}if(kIsWeb){downloadBytes(r.bodyBytes,name);}else{await Share.shareXFiles([XFile.fromData(r.bodyBytes,mimeType:name.endsWith('json')?'application/json':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',name:name)],fileNameOverrides:[name],sharePositionOrigin:const Rect.fromLTWH(10,10,100,100));}});}
  Future<void> restore() async {if(!await confirm('Restore replaces ALL current match records. Download a backup first. Continue?'))return;await run(()async{final f=await FilePicker.platform.pickFiles(type:FileType.custom,allowedExtensions:['json'],withData:true);if(f==null)return;final data=jsonDecode(utf8.decode(f.files.single.bytes!));if(!await confirm('Replace existing records with ${data['matches'].length} backup matches?'))return;await send('POST','admin/restore',data);await refresh();await loadAdmin();toast('Backup restored');});}
  Future<void> player(Map p) async {
@@ -468,8 +603,12 @@ class _ArenaState extends State<Arena>{
    )));
  }
  Widget leaderboard(){
-   final ordered=ranks.where((p)=>norm('${p['name']}').contains(norm(search))).toList()
-     ..sort((a,b){final c=(b[sort] as num).compareTo(a[sort] as num);return c!=0?c:(a['rank'] as num).compareTo(b['rank'] as num);});
+   final all=orderByCategory(ranks,sort);
+   final positions=competitionRanks(all,sort);
+   final previous=previousCategoryRanks(sort);
+   final ordered=all.where((p)=>norm('${p['name']}').contains(norm(search))).toList();
+   int position(Map p)=>positions[norm(p['name'])]!;
+   String move(Map p)=>movement(p,position(p),previous);
    final top=ranks.isEmpty?null:ranks.first as Map;
    final scheme=Theme.of(context).colorScheme;
    final cards=compactCards??(MediaQuery.sizeOf(context).width<650);
@@ -494,22 +633,40 @@ class _ArenaState extends State<Arena>{
      section('Category leaders','Season performance by discipline.'),leaderCards(),
      section('Leaderboard','Tap a player for their performance profile.',icon:Icons.leaderboard),
      TextField(controller:searchController,onChanged:(v)=>setState(()=>search=v),decoration:InputDecoration(hintText:'Find a player',prefixIcon:const Icon(Icons.search),suffixIcon:search.isEmpty?null:IconButton(tooltip:'Clear search',onPressed:(){searchController.clear();setState(()=>search='');},icon:const Icon(Icons.close)))),
-     const SizedBox(height:8),Wrap(spacing:8,runSpacing:6,alignment:WrapAlignment.spaceBetween,crossAxisAlignment:WrapCrossAlignment.center,children:[
-       for(final k in ['mvp','batting','bowling','fielding'])ChoiceChip(label:Text(k=='mvp'?'MVP':metricLabel(k)),selected:sort==k,onSelected:(_)=>setState(()=>sort=k)),
-       IconButton(tooltip:'Export Excel',onPressed:busy?null:()=>file('leaderboard/export','Infernos_MVP_2027.xlsx'),icon:const Icon(Icons.download)),
+     const SizedBox(height:8),
+     // Four equal-width controls; labels scale down on even the narrowest screens.
+     Container(padding:const EdgeInsets.all(3),decoration:BoxDecoration(
+       color:scheme.surfaceContainerHighest,borderRadius:BorderRadius.circular(13)),
+       child:Row(children:[
+         for(final k in ['mvp','batting','bowling','fielding'])
+           Expanded(child:Padding(padding:const EdgeInsets.symmetric(horizontal:1),
+             child:Semantics(button:true,selected:sort==k,child:Material(
+               color:sort==k?scheme.primaryContainer:Colors.transparent,
+               borderRadius:BorderRadius.circular(10),
+               child:InkWell(borderRadius:BorderRadius.circular(10),onTap:()=>setState(()=>sort=k),
+                 child:SizedBox(height:44,child:Padding(padding:const EdgeInsets.symmetric(horizontal:4),
+                   child:Center(child:FittedBox(fit:BoxFit.scaleDown,child:Text(shortCategory(k),
+                     style:TextStyle(fontWeight:sort==k?FontWeight.w800:FontWeight.w600,
+                       fontSize:13,color:sort==k?scheme.onPrimaryContainer:scheme.onSurface)))))),
+               ),
+             )),
+           )),
+       ]),
+     ),
+     Row(mainAxisAlignment:MainAxisAlignment.end,children:[
        IconButton(tooltip:cards?'Show table':'Show player cards',onPressed:()=>setState(()=>compactCards=!cards),icon:Icon(cards?Icons.table_rows:Icons.view_agenda)),
        IconButton(tooltip:'What is consistency?',onPressed:explainConsistency,icon:const Icon(Icons.info_outline)),
      ]),
      if(ordered.isEmpty)panel(Text(ranks.isEmpty?'No matches yet. The admin can upload the first match.':'No players match your search.')),
      if(cards) ...[
-       for(final p in ordered) playerCard(p),
+       for(final p in ordered) playerCard(p,position(p),move(p)),
      ] else if(ordered.isNotEmpty) panel(SingleChildScrollView(scrollDirection:Axis.horizontal,child:DataTable(
        columnSpacing:15,headingRowColor:WidgetStatePropertyAll(scheme.surfaceContainerHighest),
        columns:[for(final h in ['Rank','Move','Name','MP','MVP','Avg','Consistency','Bat','Bowl','Field','Recent form · latest first'])DataColumn(label:Row(children:[
          if(h=='Bat'||h=='Bowl'||h=='Field')... [Icon(metricIcon(h=='Bat'?'batting':h=='Bowl'?'bowling':'fielding'),size:16),const SizedBox(width:4)],Text(h),
        ]))],
        rows:ordered.map((p)=>DataRow(cells:[
-         DataCell(Text('${p['rank']}')),DataCell(Text(movement(p),style:TextStyle(color:movement(p).startsWith('↑')?Colors.green:movement(p).startsWith('↓')?Colors.red:null))),
+         DataCell(Text('${position(p)}')),DataCell(Text(move(p),style:TextStyle(color:move(p).startsWith('↑')?Colors.green:move(p).startsWith('↓')?Colors.red:null))),
          DataCell(Text(p['name'],style:TextStyle(color:scheme.primary,fontWeight:FontWeight.bold)),onTap:()=>player(p)),
          DataCell(Text(fmt(p['matchesPlayed']))),DataCell(Text(fmt(p['mvp']),style:const TextStyle(fontWeight:FontWeight.w900))),
          DataCell(Text(fmt(mean(history(p['name']))))),DataCell(Text(consistency(history(p['name']))==null?'N/A':fmt(consistency(history(p['name'])))),onTap:explainConsistency),
@@ -517,23 +674,55 @@ class _ArenaState extends State<Arena>{
          DataCell(history(p['name']).isEmpty ? const Text('—') : Row(mainAxisSize:MainAxisSize.min, children:[for(final item in history(p['name']).reversed.take(5)) Padding(padding:const EdgeInsets.only(right:6),child:pill(fmt(item['mvp']),scheme.primary))])),
        ])).toList(),
      )),padding:EdgeInsets.zero),
-     const SizedBox(height:8),const Text('Rank = overall MVP rank. Category filters reorder the list without changing the overall rank.',style:TextStyle(fontSize:12)),
+     const SizedBox(height:8),Text('Rank and movement: ${shortCategory(sort)}. Equal scores share a rank; the next rank skips tied positions.',style:const TextStyle(fontSize:12)),
    ]);
  }
- Widget playerCard(Map p){
-   final move=movement(p), h=history(p['name']), c=consistency(history(p['name']));
+ Widget playerCard(Map p,int position,String move){
+   final h=history(p['name']), c=consistency(h);
    final scheme=Theme.of(context).colorScheme;
    return panel(InkWell(onTap:()=>player(p),child:Column(children:[
-     Row(children:[SizedBox(width:33,child:Column(children:[Text('#${p['rank']}',style:const TextStyle(fontWeight:FontWeight.w900,fontSize:17)),Text(move,style:TextStyle(fontSize:11,color:move.startsWith('↑')?Colors.green:move.startsWith('↓')?Colors.red:null))])),
+     Row(children:[SizedBox(width:33,child:Column(children:[Text('#$position',style:const TextStyle(fontWeight:FontWeight.w900,fontSize:17)),Text(move,style:TextStyle(fontSize:11,color:move.startsWith('↑')?Colors.green:move.startsWith('↓')?Colors.red:null))])),
        const SizedBox(width:8),avatar(p['name']),const SizedBox(width:10),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
          Text(p['name'],style:const TextStyle(fontWeight:FontWeight.w800,fontSize:16)),Text('${p['matchesPlayed']} played • Avg ${fmt(mean(h))}',style:Theme.of(context).textTheme.bodySmall),
-       ])),Column(crossAxisAlignment:CrossAxisAlignment.end,children:[Text(fmt(p['mvp']),style:TextStyle(color:scheme.primary,fontWeight:FontWeight.w900,fontSize:23)),const Text('MVP',style:TextStyle(fontSize:10))]),const Icon(Icons.chevron_right,size:17)]),
-     const Divider(),Wrap(spacing:6,runSpacing:0,children:[for(final k in ['batting','bowling','fielding'])metricChip(k,p[k]),metricChip('consistency',c==null?'N/A':fmt(c))]),
+       ])),Column(crossAxisAlignment:CrossAxisAlignment.end,children:[Text(fmt(p[sort]),style:TextStyle(color:scheme.primary,fontWeight:FontWeight.w900,fontSize:23)),Text(shortCategory(sort).toUpperCase(),style:const TextStyle(fontSize:10))]),const Icon(Icons.chevron_right,size:17)]),
+     const Divider(),Wrap(spacing:6,runSpacing:0,children:[for(final k in ['mvp','batting','bowling','fielding'])if(k!=sort)metricChip(k,p[k]),metricChip('consistency',c==null?'N/A':fmt(c))]),
      const SizedBox(height:10),Align(alignment:Alignment.centerLeft, child:Text('Recent form · latest first',style:Theme.of(context).textTheme.labelMedium)),
      const SizedBox(height:6),Align(alignment:Alignment.centerLeft,child:h.isEmpty?const Text('—'):Wrap(spacing:6,runSpacing:6,children:[for(final item in h.reversed.take(5))pill(fmt(item['mvp']),scheme.primary)])),
    ])));
  }
- Widget games()=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[const Text('Match history',style:TextStyle(fontSize:28,fontWeight:FontWeight.bold)),if(matches.isEmpty)...[Text(busy?'Loading matches…':(error!=null||stale)?'Unable to load matches.':'No matches yet.'),if(!busy&&(error!=null||stale))OutlinedButton.icon(onPressed:()=>run(refresh),icon:const Icon(Icons.refresh),label:const Text('Retry'))],for(final g in matches)Card(key:ValueKey('match-${g['id']}'),child:ExpansionTile(title:Text('vs ${g['opponent']}'),subtitle:Text('${g['date']}  •  ${g['id']}'),children:[if(g['scores'] is List)scoreTable(g['scores'])else const Padding(padding:EdgeInsets.all(12),child:Text('Match scores unavailable. Refresh to try again.')),if(token!=null)Wrap(alignment:WrapAlignment.end,children:[TextButton(onPressed:busy?null:()=>upload(g),child:const Text('Replace Excel')),TextButton(onPressed:busy?null:()async{if(await confirm('Delete ${g['id']} and recalculate rankings?'))await run(()async{await send('DELETE','admin/matches/${g['id']}');await refresh();await loadAdmin();toast('Match deleted. Undo from Admin.');});},child:const Text('Delete'))])]))]);
+ Widget games(){
+   final recent=matches.cast<Map>().toList()..sort((a,b){
+     final x=uploadedAt(a),y=uploadedAt(b);
+     if(x!=null&&y!=null){final c=y.compareTo(x);if(c!=0)return c;}
+     if(x==null&&y!=null)return 1;
+     if(x!=null&&y==null)return -1;
+     return ('${b['date']} ${b['id']}').compareTo('${a['date']} ${a['id']}');
+   });
+   return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+     const Text('Match history',style:TextStyle(fontSize:28,fontWeight:FontWeight.bold)),
+     if(recent.isEmpty)...[
+       Text(busy?'Loading matches…':(error!=null||stale)?'Unable to load matches.':'No matches yet.'),
+       if(!busy&&(error!=null||stale))OutlinedButton.icon(onPressed:()=>run(refresh),
+         icon:const Icon(Icons.refresh),label:const Text('Retry')),
+     ],
+     for(final g in recent)Card(key:ValueKey('match-${g['id']}'),child:ExpansionTile(
+       title:Text('vs ${g['opponent']}'),
+       subtitle:Text(uploadLabel(g)),
+       children:[
+         if(g['scores'] is List)scoreTable(g['scores'])else const Padding(
+           padding:EdgeInsets.all(12),child:Text('Match scores unavailable. Refresh to try again.')),
+         if(token!=null)Wrap(alignment:WrapAlignment.end,children:[
+           TextButton(onPressed:busy?null:()=>upload(g),child:const Text('Replace Excel')),
+           TextButton(onPressed:busy?null:()async{
+             if(await confirm('Delete the match against ${g['opponent']} and recalculate rankings?')){
+               await run(()async{await send('DELETE','admin/matches/${g['id']}');await refresh();await loadAdmin();toast('Match deleted. Undo from Admin.');});
+             }
+           },child:const Text('Delete')),
+         ]),
+       ],
+     )),
+   ]);
+ }
 
  Widget adminAction(String title,String subtitle,IconData icon,VoidCallback? action)=>ListTile(
    leading:Icon(icon,color:Theme.of(context).colorScheme.primary),title:Text(title,style:const TextStyle(fontWeight:FontWeight.w700)),
@@ -616,7 +805,7 @@ class _ArenaState extends State<Arena>{
    ))));
  }
 
- @override Widget build(BuildContext context)=>Scaffold(
+ @override Widget build(BuildContext context)=>Stack(fit:StackFit.expand,children:[Scaffold(
    appBar:AppBar(title:Row(children:[logo(size:38),const SizedBox(width:9),const Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
      Text('INFERNOS',style:TextStyle(fontWeight:FontWeight.w900,letterSpacing:1.1,fontSize:18)),Text('MVP ARENA',style:TextStyle(fontSize:10,letterSpacing:2)),
    ]))]),actions:[
@@ -627,7 +816,6 @@ class _ArenaState extends State<Arena>{
      onRefresh:()=>run(refresh),child:ListView(physics:const AlwaysScrollableScrollPhysics(),padding:const EdgeInsets.fromLTRB(14,10,14,20),children:[
        if(busy)const LinearProgressIndicator(),
        if(stale)panel(Row(children:[const Icon(Icons.cloud_off),const SizedBox(width:10),Expanded(child:Text(lastSync==null?'Connecting to server…':'Showing saved data • Last sync $lastSync'))])),
-       if(!stale && lastSync!=null)Text('Data as of ${(DateTime.tryParse(lastSync!)?.toLocal().toString()??lastSync!).split('.').first}',style:Theme.of(context).textTheme.bodySmall),
        if(error!=null)panel(Row(children:[const Icon(Icons.error_outline),const SizedBox(width:10),Expanded(child:Text(error!)),IconButton(tooltip:'Dismiss',onPressed:()=>setState(()=>error=null),icon:const Icon(Icons.close))])),
        const SizedBox(height:6),[leaderboard,games,comparison,admin][tab](),
      ]),
@@ -636,7 +824,11 @@ class _ArenaState extends State<Arena>{
      NavigationDestination(icon:Icon(Icons.leaderboard),label:'Rankings'),NavigationDestination(icon:Icon(Icons.sports_cricket),label:'Matches'),
      NavigationDestination(icon:Icon(Icons.compare_arrows),label:'Compare'),NavigationDestination(icon:Icon(Icons.admin_panel_settings),label:'Admin'),
    ]),
- );
+ ),Positioned.fill(child:IgnorePointer(ignoring:!showStartup,
+   child:AnimatedSwitcher(duration:MediaQuery.disableAnimationsOf(context)?Duration.zero:const Duration(milliseconds:220),
+     child:showStartup?const FlameStartup(key:ValueKey('startup')):const SizedBox.shrink(key:ValueKey('ready')),
+   ),
+ ))]);
 }
 
 class Trend extends CustomPainter {
