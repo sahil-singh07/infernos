@@ -14,13 +14,13 @@ import org.springframework.http.*;
 import org.springframework.dao.DuplicateKeyException;
 @RestController @RequestMapping("/api")
 public class MvpController {
- final JdbcTemplate db; final com.fasterxml.jackson.databind.ObjectMapper json; final PushController push;
- public MvpController(JdbcTemplate db, com.fasterxml.jackson.databind.ObjectMapper json, PushController push){this.db=db;this.json=json;this.push=push;}
+ final JdbcTemplate db; final com.fasterxml.jackson.databind.ObjectMapper json; final PushController push; final SnapshotPublisher snapshots;
+ public MvpController(JdbcTemplate db, com.fasterxml.jackson.databind.ObjectMapper json, PushController push, SnapshotPublisher snapshots){this.db=db;this.json=json;this.push=push;this.snapshots=snapshots;}
  void audit(String action,String id){var a=org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();db.update("INSERT INTO admin_activity(action,match_id,actor) VALUES(?,?,?)",action,id,a==null?"system":a.getName());}
  String encode(Game g){try{return json.writeValueAsString(g);}catch(Exception e){throw new IllegalStateException(e);}}
  Game decode(String s){try{return json.readValue(s,Game.class);}catch(Exception e){throw new IllegalStateException(e);}}
  Game findLocked(String id){return db.query("SELECT * FROM matches WHERE id=? FOR UPDATE",(r,i)->new Game(r.getString("id"),r.getDate("match_date").toLocalDate(),r.getString("opponent"),List.of()),id).stream().findFirst().map(g->new Game(g.id(),g.date(),g.opponent(),scores(id))).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND,"Match not found"));}
- void notifyAfterCommit(){org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(new org.springframework.transaction.support.TransactionSynchronization(){public void afterCommit(){push.broadcastLater();}});}
+ void notifyAfterCommit(){org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(new org.springframework.transaction.support.TransactionSynchronization(){public void afterCommit(){snapshots.publishLater();push.broadcastLater();}});}
  @GetMapping("/admin/activity") List<Map<String,Object>> activity(){return db.queryForList("SELECT action,match_id,actor,occurred_at FROM admin_activity ORDER BY id DESC LIMIT 200");}
  @GetMapping("/admin/deleted") List<Map<String,Object>> deleted(){return db.queryForList("SELECT id,deleted_at FROM deleted_matches ORDER BY deleted_at DESC");}
  @PostMapping("/admin/matches/{id}/undo") @Transactional public Game undo(@PathVariable String id){var rows=db.queryForList("SELECT snapshot FROM deleted_matches WHERE id=? FOR UPDATE",String.class,id);if(rows.isEmpty())throw new ResponseStatusException(HttpStatus.NOT_FOUND,"No deleted match");Game g=decode(rows.getFirst());insert(g);db.update("DELETE FROM deleted_matches WHERE id=?",id);audit("UNDO",id);notifyAfterCommit();return g;}
