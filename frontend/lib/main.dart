@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:async';
 import 'dart:ui' show FontFeature;
 import 'leader_photos.dart';
+import 'arena_fonts.dart';
 import 'startup.dart';
 import 'splash_bridge_stub.dart' if (dart.library.js_interop) 'splash_bridge_web.dart';
 import 'package:flutter/material.dart';
@@ -20,11 +21,47 @@ const orange = Color(0xfff46b32);
 const gold = Color(0xffffc35a);
 const violet = Color(0xffad91ff);
 const green = Color(0xff39c99a);
+
+// The same typography hierarchy is used by the main screens and the analytics
+// dialogs, while retaining the original color schemes and accessible text sizes.
+TextTheme modernTextTheme(TextTheme t)=>t.copyWith(
+  displayLarge:t.displayLarge?.copyWith(fontFamily:arenaDisplay,fontWeight:FontWeight.w700,letterSpacing:-1.5),
+  displayMedium:t.displayMedium?.copyWith(fontFamily:arenaDisplay,fontWeight:FontWeight.w700,letterSpacing:-1.2),
+  displaySmall:t.displaySmall?.copyWith(fontFamily:arenaDisplay,fontWeight:FontWeight.w700,letterSpacing:-1),
+  headlineLarge:t.headlineLarge?.copyWith(fontFamily:arenaDisplay,fontWeight:FontWeight.w700,letterSpacing:-.8),
+  headlineMedium:t.headlineMedium?.copyWith(fontFamily:arenaDisplay,fontWeight:FontWeight.w700,letterSpacing:-.65),
+  headlineSmall:t.headlineSmall?.copyWith(fontFamily:arenaDisplay,fontWeight:FontWeight.w700,letterSpacing:-.45),
+  titleLarge:t.titleLarge?.copyWith(fontFamily:arenaDisplay,fontWeight:FontWeight.w700,letterSpacing:-.35),
+  titleMedium:t.titleMedium?.copyWith(fontWeight:FontWeight.w700,letterSpacing:-.1),
+  titleSmall:t.titleSmall?.copyWith(fontWeight:FontWeight.w700,letterSpacing:.05),
+  bodyLarge:t.bodyLarge?.copyWith(fontWeight:FontWeight.w400,letterSpacing:.02,height:1.35),
+  bodyMedium:t.bodyMedium?.copyWith(fontWeight:FontWeight.w400,letterSpacing:.05,height:1.35),
+  bodySmall:t.bodySmall?.copyWith(fontWeight:FontWeight.w400,letterSpacing:.12,height:1.3),
+  labelLarge:t.labelLarge?.copyWith(fontWeight:FontWeight.w700,letterSpacing:.15),
+  labelMedium:t.labelMedium?.copyWith(fontWeight:FontWeight.w700,letterSpacing:.18),
+  labelSmall:t.labelSmall?.copyWith(fontWeight:FontWeight.w700,letterSpacing:.24),
+);
+ThemeData withModernTypography(ThemeData theme){
+  return theme.copyWith(
+    textTheme:modernTextTheme(theme.textTheme),
+    primaryTextTheme:modernTextTheme(theme.primaryTextTheme),
+    appBarTheme:theme.appBarTheme.copyWith(
+      titleTextStyle:theme.textTheme.titleLarge?.copyWith(fontFamily:arenaDisplay,
+        fontSize:21,fontWeight:FontWeight.w700,letterSpacing:-.3,color:theme.colorScheme.onSurface),
+    ),
+    navigationBarTheme:theme.navigationBarTheme.copyWith(
+      labelTextStyle:WidgetStateProperty.resolveWith<TextStyle>((states)=>TextStyle(
+        fontFamily:arenaSans,fontWeight:states.contains(WidgetState.selected)?FontWeight.w700:FontWeight.w500,
+        fontSize:11.5,letterSpacing:.03,color:theme.colorScheme.onSurface,
+      )),
+    ),
+  );
+}
 ThemeData arenaTheme(Brightness brightness) {
   final dark = brightness == Brightness.dark;
   final scheme = ColorScheme.fromSeed(seedColor: orange, brightness: brightness);
-  return ThemeData(
-    useMaterial3: true, colorScheme: scheme,
+  return withModernTypography(ThemeData(
+    useMaterial3: true, colorScheme: scheme,fontFamily:arenaSans,fontFamilyFallback:arenaFallback,
     scaffoldBackgroundColor: dark ? const Color(0xff111216) : const Color(0xfff6f3ef),
     appBarTheme: AppBarTheme(backgroundColor: dark ? const Color(0xff18191f) : Colors.white, elevation: 0),
     cardTheme: CardThemeData(color: dark ? const Color(0xff1d2028) : Colors.white,
@@ -36,7 +73,7 @@ ThemeData arenaTheme(Brightness brightness) {
       backgroundColor: dark ? const Color(0xff18191f) : Colors.white),
     filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 15))),
-  );
+  ));
 }
 ThemeData analyticsTheme(Brightness brightness) {
   final dark = brightness == Brightness.dark;
@@ -54,9 +91,9 @@ ThemeData analyticsTheme(Brightness brightness) {
     borderRadius: BorderRadius.circular(14),
     borderSide: BorderSide(color: scheme.outlineVariant),
   );
-  return ThemeData(
+  return withModernTypography(ThemeData(
     useMaterial3: true,
-    colorScheme: scheme,
+    colorScheme: scheme,fontFamily:arenaSans,fontFamilyFallback:arenaFallback,
     scaffoldBackgroundColor: dark ? const Color(0xff0b1018) : const Color(0xfff3f6fa),
     appBarTheme: AppBarTheme(backgroundColor: scheme.surface, foregroundColor: scheme.onSurface, elevation: 0, surfaceTintColor: Colors.transparent),
     cardTheme: CardThemeData(color: scheme.surface, surfaceTintColor: Colors.transparent, elevation: 0, margin: EdgeInsets.zero, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: BorderSide(color: scheme.outlineVariant))),
@@ -67,16 +104,20 @@ ThemeData analyticsTheme(Brightness brightness) {
     navigationBarTheme: NavigationBarThemeData(backgroundColor: scheme.surface, surfaceTintColor: Colors.transparent, indicatorColor: scheme.primary.withValues(alpha: .16), height: 68, elevation: 0),
     snackBarTheme: SnackBarThemeData(behavior: SnackBarBehavior.floating, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
     dataTableTheme: DataTableThemeData(headingRowColor: WidgetStatePropertyAll(scheme.primary.withValues(alpha: .08)), headingTextStyle: TextStyle(fontWeight: FontWeight.w700, color: scheme.onSurfaceVariant), dataRowMinHeight: 54, dataRowMaxHeight: 72, dividerThickness: 1),
-  );
+  ));
 }
 
 final themeMode = ValueNotifier<ThemeMode>(ThemeMode.dark);
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Decode and register local font bytes while reading preferences. No network
+  // request or arbitrary startup delay; a font error must never block launch.
+  final fontTask=loadArenaFonts().timeout(const Duration(milliseconds:1800)).catchError((Object _){});
   try {
-    final prefs=await SharedPreferences.getInstance();
+    final prefs=await SharedPreferences.getInstance().timeout(const Duration(milliseconds:1800));
     themeMode.value=prefs.getBool('light')==true?ThemeMode.light:ThemeMode.dark;
   } catch(_) {} // Storage failure must not prevent first paint.
+  await fontTask;
   runApp(ValueListenableBuilder<ThemeMode>(valueListenable:themeMode,
     builder:(context,mode,_)=>MaterialApp(debugShowCheckedModeBanner:false,
       title:'Infernos MVP Arena',themeMode:mode,theme:arenaTheme(Brightness.light),
@@ -246,7 +287,7 @@ class _ArenaState extends State<Arena>{
      style:const TextStyle(fontWeight:FontWeight.w800)));
  // Layered typography gives the titles and scores depth without a remote font.
  TextStyle awardPointsStyle(Color accent,{required bool featured})=>TextStyle(
-   color:accent,fontSize:featured?33:25,fontWeight:FontWeight.w900,
+   color:accent,fontFamily:arenaDisplay,fontSize:featured?33:25,fontWeight:FontWeight.w700,
    height:1.02,letterSpacing:-.9,fontFeatures:const [FontFeature.tabularFigures()],
    shadows:[
      const Shadow(color:Color(0xff080707),offset:Offset(0,3),blurRadius:1),
@@ -255,8 +296,8 @@ class _ArenaState extends State<Arena>{
    ],
  );
  TextStyle awardNameStyle({required bool featured})=>TextStyle(
-   color:const Color(0xfff8f5f0),fontSize:featured?19:16,
-   fontWeight:FontWeight.w900,height:1.12,letterSpacing:-.35,
+   color:const Color(0xfff8f5f0),fontFamily:arenaSans,fontSize:featured?19:16,
+   fontWeight:FontWeight.w700,height:1.12,letterSpacing:-.35,
    shadows:const [Shadow(color:Color(0xaa000000),offset:Offset(0,2),blurRadius:3)],
  );
  Widget awardCard({
@@ -308,7 +349,7 @@ class _ArenaState extends State<Arena>{
                    shadows:const [Shadow(color:Colors.black,offset:Offset(0,1),blurRadius:2)]),
                  const SizedBox(width:5),
                  Flexible(child:FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.centerLeft,
-                   child:Text(title,style:TextStyle(color:accent,fontSize:featured?11:10,
+                   child:Text(title,style:TextStyle(color:accent,fontFamily:arenaDisplay,fontSize:featured?11:10,
                      letterSpacing:featured?1.4:1.05,fontWeight:FontWeight.w900,
                      shadows:const [Shadow(color:Colors.black,offset:Offset(0,1),blurRadius:2)])))),
                ]),
@@ -682,16 +723,16 @@ class _ArenaState extends State<Arena>{
        child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
          Row(children:[logo(size:60),const SizedBox(width:13),const Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
            Text('SEASON 2027',style:TextStyle(color:gold,fontSize:11,letterSpacing:2,fontWeight:FontWeight.bold)),
-           Text('Play with fire.',style:TextStyle(color:Colors.white,fontSize:25,fontWeight:FontWeight.w900,letterSpacing:-.65,shadows:[Shadow(color:Color(0xff482114),offset:Offset(0,2),blurRadius:1),Shadow(color:Color(0x66ff7934),blurRadius:12)])),
+           Text('Play with fire.',style:TextStyle(color:Colors.white,fontFamily:arenaDisplay,fontSize:25,fontWeight:FontWeight.w700,letterSpacing:-.65,shadows:[Shadow(color:Color(0xff482114),offset:Offset(0,2),blurRadius:1),Shadow(color:Color(0x66ff7934),blurRadius:12)])),
            Text('INFERNOS MVP ARENA',style:TextStyle(color:Colors.white70,fontSize:10,letterSpacing:1.2)),
          ]))]),const SizedBox(height:18),
          Row(children:[const Icon(Icons.calendar_today,size:16,color:Colors.white70),const SizedBox(width:5),Text('${matches.length} matches',style:const TextStyle(color:Colors.white)),
            const SizedBox(width:18),const Icon(Icons.groups,size:18,color:Colors.white70),const SizedBox(width:5),Text('${ranks.length} players',style:const TextStyle(color:Colors.white))]),
-         if(top!=null)...[
-           const SizedBox(height:15),
-           currentMvpCard(top),
-         ],
        ])),
+     if(top!=null)...[
+       const SizedBox(height:10),
+       SizedBox(width:double.infinity,child:currentMvpCard(top)),
+     ],
      section('Category leaders','Season performance by discipline.'),leaderCards(),
      section('Leaderboard','Tap a player for their performance profile.',icon:Icons.leaderboard),
      TextField(controller:searchController,onChanged:(v)=>setState(()=>search=v),decoration:InputDecoration(hintText:'Find a player',prefixIcon:const Icon(Icons.search),suffixIcon:search.isEmpty?null:IconButton(tooltip:'Clear search',onPressed:(){searchController.clear();setState(()=>search='');},icon:const Icon(Icons.close)))),
@@ -746,7 +787,7 @@ class _ArenaState extends State<Arena>{
      Row(children:[SizedBox(width:33,child:Column(children:[Text('#$position',style:const TextStyle(fontWeight:FontWeight.w900,fontSize:17)),Text(move,style:TextStyle(fontSize:11,color:move.startsWith('↑')?Colors.green:move.startsWith('↓')?Colors.red:null))])),
        const SizedBox(width:8),avatar(p['name']),const SizedBox(width:10),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
          Text(p['name'],style:const TextStyle(fontWeight:FontWeight.w800,fontSize:16)),Text('${p['matchesPlayed']} played • Avg ${fmt(mean(h))}',style:Theme.of(context).textTheme.bodySmall),
-       ])),Column(crossAxisAlignment:CrossAxisAlignment.end,children:[Text(fmt(p[sort]),style:TextStyle(color:scheme.primary,fontWeight:FontWeight.w900,fontSize:23)),Text(shortCategory(sort).toUpperCase(),style:const TextStyle(fontSize:10))]),const Icon(Icons.chevron_right,size:17)]),
+       ])),Column(crossAxisAlignment:CrossAxisAlignment.end,children:[Text(fmt(p[sort]),style:TextStyle(color:scheme.primary,fontFamily:arenaDisplay,fontWeight:FontWeight.w700,fontSize:23,letterSpacing:-.6,fontFeatures:const [FontFeature.tabularFigures()])),Text(shortCategory(sort).toUpperCase(),style:const TextStyle(fontSize:10))]),const Icon(Icons.chevron_right,size:17)]),
      const Divider(),Wrap(spacing:6,runSpacing:0,children:[for(final k in ['mvp','batting','bowling','fielding'])if(k!=sort)metricChip(k,p[k]),metricChip('consistency',c==null?'N/A':fmt(c))]),
      const SizedBox(height:10),Align(alignment:Alignment.centerLeft, child:Text('Recent form · latest first',style:Theme.of(context).textTheme.labelMedium)),
      const SizedBox(height:6),Align(alignment:Alignment.centerLeft,child:h.isEmpty?const Text('—'):Wrap(spacing:6,runSpacing:6,children:[for(final item in h.reversed.take(5))pill(fmt(item['mvp']),scheme.primary)])),
@@ -869,7 +910,7 @@ class _ArenaState extends State<Arena>{
 
  @override Widget build(BuildContext context)=>Stack(fit:StackFit.expand,children:[Scaffold(
    appBar:AppBar(title:Row(children:[logo(size:38),const SizedBox(width:9),const Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-     Text('INFERNOS',style:TextStyle(fontWeight:FontWeight.w900,letterSpacing:1.1,fontSize:18)),Text('MVP ARENA',style:TextStyle(fontSize:10,letterSpacing:2)),
+     Text('INFERNOS',style:TextStyle(fontFamily:arenaDisplay,fontWeight:FontWeight.w700,letterSpacing:1.1,fontSize:18)),Text('MVP ARENA',style:TextStyle(fontFamily:arenaSans,fontWeight:FontWeight.w700,fontSize:10,letterSpacing:1.6)),
    ]))]),actions:[
      IconButton(tooltip:'Refresh rankings',onPressed:busy?null:()=>run(refresh),icon:const Icon(Icons.refresh)),
      IconButton(tooltip:'App preferences',onPressed:settings,icon:const Icon(Icons.settings_outlined)),
@@ -895,6 +936,6 @@ class _ArenaState extends State<Arena>{
 
 class Trend extends CustomPainter {
  final List<double> values; final Color ink; Trend(this.values,this.ink);
- @override void paint(Canvas canvas,Size size){if(values.isEmpty)return;final min=values.fold<double>(0,math.min),max=values.fold<double>(0,math.max);final span=math.max(1.0,max-min);final w=math.max(1.0,size.width-36),h=math.max(1.0,size.height-36);final paint=Paint()..color=orange..strokeWidth=2.5..style=PaintingStyle.stroke;final path=Path();for(var i=0;i<values.length;i++){final x=18+w*(values.length==1 ? 0.5 : i/(values.length-1));final y=18+h*(max-values[i])/span;if(i==0)path.moveTo(x,y);else path.lineTo(x,y);canvas.drawCircle(Offset(x,y),3,Paint()..color=orange);final label=TextPainter(text:TextSpan(text:values[i].toStringAsFixed(1),style:TextStyle(color:ink,fontSize:10)),textDirection:TextDirection.ltr)..layout();if(values.length<=12||i==values.length-1)label.paint(canvas,Offset(x-label.width/2,y-15));}canvas.drawPath(path,paint);}
+ @override void paint(Canvas canvas,Size size){if(values.isEmpty)return;final min=values.fold<double>(0,math.min),max=values.fold<double>(0,math.max);final span=math.max(1.0,max-min);final w=math.max(1.0,size.width-36),h=math.max(1.0,size.height-36);final paint=Paint()..color=orange..strokeWidth=2.5..style=PaintingStyle.stroke;final path=Path();for(var i=0;i<values.length;i++){final x=18+w*(values.length==1 ? 0.5 : i/(values.length-1));final y=18+h*(max-values[i])/span;if(i==0)path.moveTo(x,y);else path.lineTo(x,y);canvas.drawCircle(Offset(x,y),3,Paint()..color=orange);final label=TextPainter(text:TextSpan(text:values[i].toStringAsFixed(1),style:TextStyle(color:ink,fontSize:10,fontFamily:arenaDisplay,fontWeight:FontWeight.w700,fontFeatures:const [FontFeature.tabularFigures()])),textDirection:TextDirection.ltr)..layout();if(values.length<=12||i==values.length-1)label.paint(canvas,Offset(x-label.width/2,y-15));}canvas.drawPath(path,paint);}
  @override bool shouldRepaint(Trend old)=>true;
 }
