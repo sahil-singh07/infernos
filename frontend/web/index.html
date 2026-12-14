@@ -11,8 +11,13 @@ html,body{margin:0;background:#101318;width:100%;height:100%}
 #infernos-startup{position:fixed;inset:0;display:grid;place-items:center;z-index:2147483647;background:#101318;color:white;font:14px system-ui,sans-serif;overflow:hidden;transition:opacity .22s ease;pointer-events:none}
 #infernos-startup.ready{opacity:0}
 #infernos-startup .brand{z-index:2;text-align:center;padding:16px}
-#infernos-startup .brand img{width:88px;height:88px;object-fit:contain;border-radius:22px}
-#infernos-startup .name{margin:16px 0 7px;font-size:clamp(26px,7vw,34px);font-weight:900;letter-spacing:.16em}
+/* No image request or logo-only frame before the first flame. */
+#infernos-startup .flame-mark{position:relative;isolation:isolate;width:88px;height:90px;margin:0 auto;filter:drop-shadow(0 0 16px #ff6e2455)}
+#infernos-startup .flame-mark:before,#infernos-startup .flame-mark:after{content:"";position:absolute;display:block;transform-origin:50% 90%}
+#infernos-startup .flame-mark:before{inset:7px 10px 3px;background:linear-gradient(145deg,#ff913e,#ff421a 65%,#8d220f);border-radius:54% 9% 52% 48%;transform:rotate(-45deg);animation:brand-flame 1.15s ease-in-out infinite alternate}
+#infernos-startup .flame-mark:after{width:36px;height:46px;left:26px;bottom:7px;border-radius:54% 9% 52% 48%;background:linear-gradient(135deg,#fff4c0,#ffcb59 48%,#ff772b);transform:rotate(-45deg);animation:brand-flame .84s ease-in-out infinite alternate-reverse}
+@keyframes brand-flame{from{transform:rotate(-47deg) scale(.91,1.04)}to{transform:rotate(-40deg) scale(1.08,.95)}}
+#infernos-startup .name{margin:16px 0 7px;font-size:clamp(26px,7vw,34px);font-weight:900;letter-spacing:.16em;text-shadow:0 1px 0 #b2a49b,0 3px 0 #3c211b,0 8px 18px #000,0 0 18px #ff713244}
 #infernos-startup .tagline{color:#ff9147;font-size:13px;font-weight:800;letter-spacing:.3em}
 #infernos-startup .status{margin:22px 0 0;color:#c3c3ca}
 #infernos-startup .fire{position:absolute;left:0;right:0;bottom:0;height:36%;max-height:270px;background:linear-gradient(transparent,#50210d66 70%,#d74412aa);filter:drop-shadow(0 -4px 20px #9f3f1522)}
@@ -23,7 +28,7 @@ html,body{margin:0;background:#101318;width:100%;height:100%}
 #infernos-startup button{pointer-events:auto;margin-top:12px;display:none;border:1px solid #ff9147;background:#211611;color:white;padding:10px 18px;border-radius:8px}
 @media(prefers-reduced-motion:reduce){#infernos-startup *,#infernos-startup{animation:none!important;transition:none!important}}
 </style>
-<script src="pwa.js"></script>
+<script src="pwa.js" defer></script>
 </head><body>
 <div id="infernos-startup" role="status" aria-label="Infernos MVP Arena is loading">
   <div class="fire" aria-hidden="true">
@@ -31,7 +36,7 @@ html,body{margin:0;background:#101318;width:100%;height:100%}
     <i class="spark" style="--i:0"></i><i class="spark" style="--i:1"></i><i class="spark" style="--i:2"></i><i class="spark" style="--i:3"></i><i class="spark" style="--i:4"></i><i class="spark" style="--i:5"></i><i class="spark" style="--i:6"></i><i class="spark" style="--i:7"></i><i class="spark" style="--i:8"></i><i class="spark" style="--i:9"></i>
   </div>
   <div class="brand">
-    <img src="icons/Icon-192.png" alt="">
+    <div class="flame-mark" aria-hidden="true"></div>
     <div class="name">INFERNOS</div>
     <div class="tagline">PLAY WITH FIRE</div>
     <div class="status" id="infernos-start-status">Entering the arena…</div>
@@ -42,6 +47,7 @@ html,body{margin:0;background:#101318;width:100%;height:100%}
 (() => {
   const splash=document.getElementById('infernos-startup');
   let done=false;
+  let frameFallback;
   const timer=setTimeout(()=>{
     if(done)return;
     document.getElementById('infernos-start-status').textContent='Still starting the app…';
@@ -49,13 +55,17 @@ html,body{margin:0;background:#101318;width:100%;height:100%}
   },20000);
   window.infernosFlutterReady=()=>{
     if(done)return;
-    done=true; clearTimeout(timer);
+    done=true; clearTimeout(timer); clearTimeout(frameFallback);
     requestAnimationFrame(()=>requestAnimationFrame(()=>{
       splash.classList.add('ready');
       setTimeout(()=>splash.remove(),240);
     }));
   };
-  window.addEventListener('flutter-first-frame',window.infernosFlutterReady,{once:true});
+  // The Flutter data-ready callback normally removes this single HTML overlay.
+  // An older app build or a missing JS bridge still has a first-frame safety cap.
+  window.addEventListener('flutter-first-frame',()=>{
+    if(!done)frameFallback=setTimeout(window.infernosFlutterReady,2300);
+  },{once:true});
 })();
 </script>
-<script src="flutter_bootstrap.js" async></script></body></html>
+<script src="flutter_bootstrap.js" defer></script></body></html>
