@@ -1680,23 +1680,16 @@ class _ArenaState extends State<Arena>{
                             fontWeight:FontWeight.bold
                           )
                         ),
-                        Text(
-                          'Play with fire.',
-                          style:TextStyle(
-                            color:Colors.white,
-                            fontFamily:arenaDisplay,
-                            fontSize:25,
-                            fontWeight:FontWeight.w700,
-                            letterSpacing:-.65,
-                            shadows:[
-                              Shadow(color:Color(0xff482114),offset:Offset(0,2),blurRadius:1),
-                              Shadow(color:Color(0x66ff7934),blurRadius:12)
-                            ]
+                        FittedBox(
+                          fit:BoxFit.scaleDown,
+                          child:Text(
+                            'Infernos\nCricket Team',
+                            style:TextStyle(color:Colors.white,fontFamily:arenaSans,fontSize:30,fontWeight:FontWeight.w800,height:1.1)
                           )
                         ),
                         Text(
-                          'Infernos Cricket Team',
-                          style:TextStyle(color:Colors.white70,fontSize:10,letterSpacing:1.2)
+                          'Play with fire.',
+                          style:TextStyle(color:gold,fontSize:15,fontWeight:FontWeight.w700)
                         ),
                       ]
                     )
@@ -2406,17 +2399,15 @@ class _ArenaState extends State<Arena>{
                     FittedBox(
                       fit:BoxFit.scaleDown,
                       child:Text(
-                        'Infernos Cricket Team',
-                        style:TextStyle(fontFamily:arenaSans,fontWeight:FontWeight.w800,fontSize:19)
+                        'INFERNOS',
+                        style:TextStyle(fontFamily:arenaSans,fontWeight:FontWeight.w800,fontSize:27,height:1.05)
                       )
                     ),
-                    Text(
-                      'MVP ARENA',
-                      style:TextStyle(
-                        fontFamily:arenaSans,
-                        fontWeight:FontWeight.w700,
-                        fontSize:10,
-                        letterSpacing:1.6
+                    FittedBox(
+                      fit:BoxFit.scaleDown,
+                      child:Text(
+                        'CRICKET TEAM',
+                        style:TextStyle(fontFamily:arenaSans,fontWeight:FontWeight.w800,fontSize:17,height:1.1)
                       )
                     ),
                   ]
