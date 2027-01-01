@@ -14,6 +14,11 @@ dependencies:
   share_plus: ^10.1.4
 flutter:
   uses-material-design: true
+  fonts:
+    - family: InfernosSerif
+      fonts:
+        - asset: assets/fonts/InfernosSerif.ttf
+          weight: 700
   assets:
     - assets/team_logo.png
-    - assets/wicket.webp
+    - assets/loading.webp

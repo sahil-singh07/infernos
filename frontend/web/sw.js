@@ -66,7 +66,7 @@ self.addEventListener(
     if (
       req.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith(
         '/api/'
-      ) || url.pathname === '/sw.js'
+      ) || url.pathname === '/sw.js' || req.headers.has('range')
     ) return;
     if (req.mode === 'navigate') {
       event.respondWith(navigation(req));

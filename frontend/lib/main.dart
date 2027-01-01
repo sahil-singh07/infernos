@@ -1684,7 +1684,7 @@ class _ArenaState extends State<Arena>{
                           fit:BoxFit.scaleDown,
                           child:Text(
                             'Infernos\nCricket Team',
-                            style:TextStyle(color:Colors.white,fontFamily:arenaSans,fontSize:30,fontWeight:FontWeight.w800,height:1.1)
+                            style:TextStyle(color:Colors.white,fontFamily:'InfernosSerif',fontSize:23,fontWeight:FontWeight.w700,height:1.1)
                           )
                         ),
                         Text(
@@ -2400,14 +2400,14 @@ class _ArenaState extends State<Arena>{
                       fit:BoxFit.scaleDown,
                       child:Text(
                         'INFERNOS',
-                        style:TextStyle(fontFamily:arenaSans,fontWeight:FontWeight.w800,fontSize:27,height:1.05)
+                        style:TextStyle(fontFamily:'InfernosSerif',fontWeight:FontWeight.w700,fontSize:24,height:1.05)
                       )
                     ),
                     FittedBox(
                       fit:BoxFit.scaleDown,
                       child:Text(
                         'CRICKET TEAM',
-                        style:TextStyle(fontFamily:arenaSans,fontWeight:FontWeight.w800,fontSize:17,height:1.1)
+                        style:TextStyle(fontFamily:'InfernosSerif',fontWeight:FontWeight.w700,fontSize:14,height:1.1)
                       )
                     ),
                   ]
