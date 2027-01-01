@@ -5,6 +5,7 @@
 <meta name="theme-color" content="#101318"><meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="description" content="Infernos Cricket Team MVP Arena">
 <link rel="apple-touch-icon" href="icons/Icon-192.png"><link rel="icon" href="icons/Icon-192.png">
+<link rel="preload" as="image" href="wicket.webp">
 <link rel="manifest" href="manifest.json"><title>Infernos MVP Arena</title>
 <style>
 html,body{
@@ -33,42 +34,10 @@ html,body{
   text-align:center;
   padding:16px
 }
-#infernos-startup .wicket{
-  width:220px;
-  height:130px;
-  overflow:visible
-}
-#infernos-startup .wicket *{
-  transform-box:fill-box;
-  transform-origin:center;
-  animation-duration:2.4s;
-  animation-iteration-count:infinite;
-  animation-timing-function:linear
-}
-#infernos-startup .ball{animation-name:bowl}
-#infernos-startup .left{animation-name:bail-left}
-#infernos-startup .right{animation-name:bail-right}
-#infernos-startup .off{animation-name:stump-off}
-#infernos-startup .leg{animation-name:stump-leg}
-@keyframes bowl{
-  0%{transform:translate(0,0)}50%{transform:translate(135px,55px)}90%,
-  100%{transform:translate(155px,85px)}
-}
-@keyframes bail-left{
-  0%,
-  50%{transform:none}90%,
-  100%{transform:translate(-25px,-35px) rotate(-170deg)}
-}
-@keyframes bail-right{
-  0%,
-  50%{transform:none}90%,
-  100%{transform:translate(30px,-35px) rotate(170deg)}
-}
-@keyframes stump-off{0%,50%{transform:none}90%,100%{transform:rotate(-11deg)}}
-@keyframes stump-leg{0%,50%{transform:none}90%,100%{transform:rotate(11deg)}}
+#infernos-startup .wicket{display:block;width:min(92vw,420px);height:auto;margin:0 auto}
 #infernos-startup .name{
   margin:16px 0 7px;
-  font-size:clamp(22px,6vw,30px);
+  font-size:clamp(32px,10vw,46px);
   font-weight:900;
   letter-spacing:.06em;
   text-shadow:0 1px 0 #b2a49b,0 3px 0 #3c211b,0 8px 18px #000,0 0 18px #ff713244
@@ -105,14 +74,10 @@ html,body{
 </head><body>
 <div id="infernos-startup" role="status" aria-label="Infernos MVP Arena is loading">
   <div class="brand">
-    <svg class="wicket" viewBox="0 0 220 130" aria-hidden="true">
-      <g stroke="#ffd28a" stroke-width="7" stroke-linecap="round">
-        <path class="off" d="M150 120V45"/><path d="M170 120V45"/><path class="leg" d="M190 120V45"/>
-        <path class="left" d="M152 40h16"/><path class="right" d="M172 40h16"/>
-      </g>
-      <g class="ball"><circle cx="10" cy="25" r="13" fill="#c62828"/><path d="M2 34L18 16" stroke="#fff" stroke-width="2"/></g>
-      <path d="M0 123H220" stroke="#ffffff3d" stroke-width="2"/>
-    </svg>
+    <picture>
+      <source srcset="wicket-still.webp" media="(prefers-reduced-motion: reduce)">
+      <img class="wicket" src="wicket.webp" alt="" width="480" height="360">
+    </picture>
     <div class="name">INFERNOS<br>CRICKET TEAM</div>
     <div class="tagline">PLAY WITH FIRE</div>
     <div class="status" id="infernos-start-status">Entering the arena…</div>
@@ -125,7 +90,7 @@ html,body{
     const splash=document.getElementById('infernos-startup');
     const status=document.getElementById('infernos-start-status');
     const retry=document.getElementById('infernos-start-retry');
-    const coldMinimum=320;
+    const coldMinimum=1400;
     // short visual dwell; never delays server requests
     const resumeDuration=380;
     const resumeMinimumHidden=1000;
