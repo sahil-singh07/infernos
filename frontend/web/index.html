@@ -5,7 +5,7 @@
 <meta name="theme-color" content="#101318"><meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="description" content="Infernos Cricket Team MVP Arena">
 <link rel="apple-touch-icon" href="icons/Icon-192.png"><link rel="icon" href="icons/Icon-192.png">
-<link rel="preload" as="image" href="wicket.webp">
+<link rel="preload" as="image" href="loading-poster.jpg">
 <link rel="manifest" href="manifest.json"><title>Infernos MVP Arena</title>
 <style>
 html,body{
@@ -34,7 +34,6 @@ html,body{
   text-align:center;
   padding:16px
 }
-#infernos-startup .wicket{display:block;width:min(92vw,420px);height:auto;margin:0 auto}
 #infernos-startup .name{
   margin:16px 0 7px;
   font-size:clamp(32px,10vw,46px);
@@ -69,16 +68,18 @@ html,body{
     transition:none!important
   }
 }
+@font-face{font-family:InfernosSerif;src:url(InfernosSerif.ttf);font-weight:700;font-display:swap}
+#infernos-startup .brand{width:100%;max-width:640px;padding:0}
+#infernos-startup .ground{display:block;width:100%;aspect-ratio:4/3;max-height:55vh;object-fit:cover;-webkit-mask-image:linear-gradient(transparent,#000 10%,#000 82%,transparent);mask-image:linear-gradient(transparent,#000 10%,#000 82%,transparent)}
+#infernos-startup .name{font-family:InfernosSerif,"Times New Roman",serif;font-weight:700;font-size:clamp(46px,14vw,66px);letter-spacing:.03em}
+#infernos-startup .name span{display:block;font-size:.36em;letter-spacing:.16em}
 </style>
 <script src="pwa.js" defer></script>
 </head><body>
 <div id="infernos-startup" role="status" aria-label="Infernos MVP Arena is loading">
   <div class="brand">
-    <picture>
-      <source srcset="wicket-still.webp" media="(prefers-reduced-motion: reduce)">
-      <img class="wicket" src="wicket.webp" alt="" width="480" height="360">
-    </picture>
-    <div class="name">INFERNOS<br>CRICKET TEAM</div>
+    <video class="ground" src="loading.mp4" poster="loading-poster.jpg" autoplay muted loop playsinline preload="auto" aria-hidden="true"></video>
+    <div class="name">INFERNOS<span>CRICKET TEAM</span></div>
     <div class="tagline">PLAY WITH FIRE</div>
     <div class="status" id="infernos-start-status">Entering the arena…</div>
     <button id="infernos-start-retry" type="button" onclick="location.reload()">Reload app</button>
@@ -88,6 +89,12 @@ html,body{
 (
   () => {
     const splash=document.getElementById('infernos-startup');
+    const video=splash.querySelector('video');
+    video.muted=true;
+    if(matchMedia('(prefers-reduced-motion: reduce)').matches){
+      video.removeAttribute('autoplay');
+      video.pause();
+    }
     const status=document.getElementById('infernos-start-status');
     const retry=document.getElementById('infernos-start-retry');
     const coldMinimum=1400;
@@ -121,6 +128,7 @@ html,body{
             ()=>{
               if(id!==sequence)return;
               splash.hidden=true;
+            video.pause();
               splash.setAttribute('aria-hidden','true');
             },
             reducedMotion()?0:fadeDuration
@@ -132,6 +140,7 @@ html,body{
     function showResume(){
       cancelTransition();
       splash.hidden=false;
+      video.play().catch(()=>{});
       splash.classList.remove('ready');
       splash.removeAttribute('aria-hidden');
       status.textContent='Entering the arena…';

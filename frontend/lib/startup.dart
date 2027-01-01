@@ -17,22 +17,16 @@ class _FlameStartupState extends State<FlameStartup> {
               children: [
                 TickerMode(
                   enabled: !MediaQuery.disableAnimationsOf(context),
-                  child: Image.asset('assets/wicket.webp', width: 360, fit: BoxFit.contain),
+                  child: Image.asset('assets/loading.webp', width: 480, fit: BoxFit.contain),
                 ),
                 const SizedBox(height: 16),
                 const Text(
-                  'INFERNOS\nCRICKET TEAM',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 38,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: 2,
-                    shadows: [
-                      Shadow(color: Color(0xff65524a), offset: Offset(0,2)),
-                      Shadow(color: Color(0x99ff6b20), blurRadius: 18)
-                    ],
-                  )
+                  'INFERNOS',
+                  style: TextStyle(color: Colors.white, fontFamily: 'InfernosSerif', fontSize: 52, fontWeight: FontWeight.w700, letterSpacing: 2),
+                ),
+                const Text(
+                  'CRICKET TEAM',
+                  style: TextStyle(color: Colors.white, fontFamily: 'InfernosSerif', fontSize: 19, fontWeight: FontWeight.w700, letterSpacing: 3),
                 ),
                 const SizedBox(height: 7),
                 const Text(
